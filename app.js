@@ -314,9 +314,37 @@
           '<input type="text" id="title" placeholder="VD: Từ vựng Unit 5 — Lớp 9" value="' + esc(set ? set.title : "") + '"></div>' +
         '<div class="field"><label for="desc">Mô tả (không bắt buộc)</label>' +
           '<input type="text" id="desc" placeholder="Ghi chú ngắn về học phần" value="' + esc(set ? set.desc : "") + '"></div>' +
+        '<div class="field"><label>Cách tách dữ liệu</label>' +
+          '<div class="sep-grid">' +
+            '<div>' +
+              '<span class="sep-lbl">Giữa thuật ngữ và định nghĩa</span>' +
+              '<select id="sepTerm">' +
+                '<option value="auto">Tự nhận diện</option>' +
+                '<option value="tab">Tab</option>' +
+                '<option value="comma">Dấu phẩy ,</option>' +
+                '<option value="semicolon">Dấu chấm phẩy ;</option>' +
+                '<option value="equals">Dấu bằng =</option>' +
+                '<option value="dash">Gạch ngang -</option>' +
+                '<option value="pipe">Gạch đứng |</option>' +
+                '<option value="custom">Ký tự tuỳ chỉnh…</option>' +
+              '</select>' +
+              '<input type="text" id="sepTermCustom" placeholder="VD: :: hoặc →" hidden>' +
+            '</div>' +
+            '<div>' +
+              '<span class="sep-lbl">Giữa các thẻ</span>' +
+              '<select id="sepCard">' +
+                '<option value="newline">Xuống dòng</option>' +
+                '<option value="blank">Dòng trống</option>' +
+                '<option value="semicolon">Dấu chấm phẩy ;</option>' +
+                '<option value="custom">Ký tự tuỳ chỉnh…</option>' +
+              '</select>' +
+              '<input type="text" id="sepCardCustom" placeholder="VD: ## hoặc ---" hidden>' +
+            '</div>' +
+          '</div></div>' +
         '<div class="field"><label for="bulk">Danh sách thẻ</label>' +
-          '<p class="muted" style="font-size:.85rem;margin:-2px 0 8px">Mỗi dòng một thẻ, phân tách thuật ngữ và định nghĩa bằng <b>Tab</b>, dấu <b>=</b>, dấu <b>;</b> hoặc dấu <b>phẩy</b>. Dán trực tiếp từ Excel / Google Sheets đều được.</p>' +
+          '<p class="muted" style="font-size:.85rem;margin:-2px 0 8px">Gõ <b>Tab</b> ngay trong ô để chèn ký tự tab. Muốn rời ô bằng bàn phím thì nhấn <b>Esc</b> rồi <b>Tab</b>. Dán trực tiếp từ Excel / Google Sheets đều được.</p>' +
           '<textarea id="bulk" rows="14" placeholder="acquire&#9;giành được, tiếp thu&#10;allocate&#9;phân bổ">' + esc(body) + '</textarea></div>' +
+        '<div id="preview" class="preview"></div>' +
         '<div class="row">' +
           '<button class="btn btn-primary btn-lg" id="saveBtn">Lưu học phần</button>' +
           '<button class="btn btn-ghost" id="cancelBtn">Huỷ</button>' +
@@ -324,31 +352,111 @@
         '</div>' +
       '</div>');
 
+    /* --- tách dữ liệu theo tuỳ chọn người dùng --- */
+    var SEP_CHARS = { tab: "\t", comma: ",", semicolon: ";", equals: "=", dash: "-", pipe: "|" };
+
+    function termSep() {
+      var v = $("#sepTerm").value;
+      if (v === "auto") return null;                       // null = tự nhận diện
+      if (v === "custom") return $("#sepTermCustom").value;
+      return SEP_CHARS[v];
+    }
+    function splitCards(text) {
+      var v = $("#sepCard").value;
+      if (v === "newline") return text.split(/\r?\n/);
+      if (v === "blank") return text.split(/\r?\n\s*\r?\n/);
+      var s = v === "custom" ? $("#sepCardCustom").value : ";";
+      return s ? text.split(s) : text.split(/\r?\n/);
+    }
+    function splitPair(raw, sep) {
+      if (sep) {
+        var i = raw.indexOf(sep);
+        if (i < 0) return null;
+        return { term: raw.slice(0, i).trim(), def: raw.slice(i + sep.length).trim() };
+      }
+      var parts;                                            // tự nhận diện
+      if (raw.indexOf("\t") >= 0) parts = raw.split("\t");
+      else if (raw.indexOf(" = ") >= 0) parts = raw.split(" = ");
+      else if (raw.indexOf("=") >= 0) parts = raw.split("=");
+      else if (raw.indexOf(";") >= 0) parts = raw.split(";");
+      else {
+        var k = raw.indexOf(",");
+        parts = k > 0 ? [raw.slice(0, k), raw.slice(k + 1)] : [raw];
+      }
+      return { term: (parts.shift() || "").trim(), def: parts.join(" ").trim() };
+    }
     function parseBulk(text) {
-      return text.split(/\r?\n/).map(function (line) {
-        var raw = line.trim();
+      var sep = termSep();
+      return splitCards(text).map(function (chunk) {
+        var raw = chunk.trim();
         if (!raw) return null;
-        var parts;
-        if (raw.indexOf("\t") >= 0) parts = raw.split("\t");
-        else if (raw.indexOf(" = ") >= 0) parts = raw.split(" = ");
-        else if (raw.indexOf("=") >= 0) parts = raw.split("=");
-        else if (raw.indexOf(";") >= 0) parts = raw.split(";");
-        else {
-          var i = raw.indexOf(",");
-          parts = i > 0 ? [raw.slice(0, i), raw.slice(i + 1)] : [raw];
-        }
-        var term = (parts.shift() || "").trim();
-        var def = parts.join(" ").trim();
-        if (!term || !def) return null;
-        return { term: term, def: def };
+        var p = splitPair(raw, sep);
+        return p && p.term && p.def ? p : null;
       }).filter(Boolean);
     }
 
     function updateCount() {
-      $("#count").textContent = parseBulk($("#bulk").value).length + " thẻ hợp lệ";
+      var text = $("#bulk").value;
+      var pairs = parseBulk(text);
+      var chunks = splitCards(text).filter(function (c) { return c.trim(); }).length;
+      var bad = chunks - pairs.length;
+      $("#count").textContent = pairs.length + " thẻ hợp lệ" +
+        (bad > 0 ? " · " + bad + (bad > 1 ? " dòng chưa tách được" : " dòng chưa tách được") : "");
+      var pv = $("#preview");
+      if (!pairs.length) { pv.innerHTML = ""; return; }
+      pv.innerHTML = '<div class="preview-head">Xem trước cách tách</div>' +
+        pairs.slice(0, 3).map(function (p) {
+          return '<div class="preview-row"><span>' + esc(p.term) + '</span><span>' + esc(p.def) + '</span></div>';
+        }).join("") +
+        (pairs.length > 3 ? '<div class="preview-more">… và ' + (pairs.length - 3) + ' thẻ nữa</div>' : "");
     }
-    updateCount();
-    $("#bulk").addEventListener("input", updateCount);
+
+    /* --- ghi nhớ lựa chọn phân tách, hiện/ẩn ô tuỳ chỉnh --- */
+    function syncSepUI() {
+      $("#sepTermCustom").hidden = $("#sepTerm").value !== "custom";
+      $("#sepCardCustom").hidden = $("#sepCard").value !== "custom";
+      try {
+        localStorage.setItem("quizviet.sep", JSON.stringify({
+          t: $("#sepTerm").value, tc: $("#sepTermCustom").value,
+          c: $("#sepCard").value, cc: $("#sepCardCustom").value
+        }));
+      } catch (e) {}
+      updateCount();
+    }
+    try {
+      var pref = JSON.parse(localStorage.getItem("quizviet.sep") || "{}");
+      if (pref.t) $("#sepTerm").value = pref.t;
+      if (pref.tc) $("#sepTermCustom").value = pref.tc;
+      if (pref.c) $("#sepCard").value = pref.c;
+      if (pref.cc) $("#sepCardCustom").value = pref.cc;
+    } catch (e) {}
+    ["#sepTerm", "#sepCard", "#sepTermCustom", "#sepCardCustom"].forEach(function (s) {
+      $(s).addEventListener("change", syncSepUI);
+      $(s).addEventListener("input", syncSepUI);
+    });
+    syncSepUI();
+
+    /* --- Tab chèn ký tự tab thay vì nhảy focus; Esc rồi Tab để rời ô --- */
+    var bulk = $("#bulk"), tabOut = false;
+    bulk.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") {
+        tabOut = true;
+        toast("Nhấn Tab để rời ô nhập.");
+        return;
+      }
+      if (e.key !== "Tab") { tabOut = false; return; }
+      if (tabOut || e.shiftKey) { tabOut = false; return; }   // để trình duyệt chuyển focus
+      e.preventDefault();
+      var inserted = false;
+      try { inserted = document.execCommand("insertText", false, "\t"); } catch (err) { inserted = false; }
+      if (!inserted) {
+        var s = bulk.selectionStart, en = bulk.selectionEnd;
+        bulk.value = bulk.value.slice(0, s) + "\t" + bulk.value.slice(en);
+        bulk.selectionStart = bulk.selectionEnd = s + 1;
+      }
+      updateCount();
+    });
+    bulk.addEventListener("input", updateCount);
     $("#cancelBtn").addEventListener("click", function () { history.back(); });
 
     $("#saveBtn").addEventListener("click", function () {

@@ -204,3 +204,17 @@ label{display:block;font-weight:600;font-size:.9rem;margin-bottom:6px}
 .choice:disabled{cursor:default}
 input[type=checkbox]{width:auto;accent-color:var(--brand)}
 label.row{gap:6px;margin-bottom:0}
+
+/* ============ tuỳ chọn tách dữ liệu + xem trước ============ */
+.sep-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.sep-lbl{display:block;font-size:.82rem;color:var(--muted);margin-bottom:6px}
+.sep-grid select{margin-bottom:8px}
+.sep-grid input[hidden]{display:none}
+.preview{margin:-4px 0 16px}
+.preview:empty{display:none}
+.preview-head{font-size:.8rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px}
+.preview-row{display:flex;gap:14px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;
+  background:var(--surface-2);margin-bottom:6px;font-size:.9rem}
+.preview-row span:first-child{flex:0 0 38%;font-weight:700;word-break:break-word}
+.preview-row span:last-child{flex:1;color:var(--muted);word-break:break-word}
+.preview-more{font-size:.82rem;color:var(--muted)}
