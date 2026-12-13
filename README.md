@@ -15,7 +15,11 @@
 
 Ngoài ra:
 
-- **Tạo / sửa học phần** bằng cách dán hàng loạt — mỗi dòng một thẻ, phân tách bằng `Tab`, `=`, `;` hoặc dấu phẩy, dán trực tiếp từ Excel / Google Sheets.
+- **Tạo / sửa học phần** bằng cách dán hàng loạt, dán trực tiếp từ Excel / Google Sheets. Chọn được cách tách dữ liệu:
+  - *Giữa thuật ngữ và định nghĩa*: tự nhận diện, `Tab`, `,`, `;`, `=`, `-`, `|` hoặc **chuỗi tuỳ chỉnh** (ví dụ `::`, `→`).
+  - *Giữa các thẻ*: xuống dòng, dòng trống, `;` hoặc chuỗi tuỳ chỉnh.
+  - Có **xem trước** 3 thẻ đầu và đếm số dòng chưa tách được, nên biết ngay mình chọn đúng chưa. Lựa chọn được ghi nhớ cho lần sau.
+  - Gõ `Tab` ngay trong ô nhập sẽ chèn ký tự tab (không nhảy focus); muốn rời ô bằng bàn phím thì nhấn `Esc` rồi `Tab`.
 - **Tìm kiếm** trong toàn bộ thư viện theo tên học phần hoặc nội dung thẻ.
 - **Theo dõi tiến độ** từng học phần (thanh % đã thuộc) và lưu điểm bài kiểm tra gần nhất.
 - **Đánh dấu thẻ khó** bằng dấu ★ để ôn riêng.
@@ -56,7 +60,7 @@ data.js       4 học phần mẫu, chỉ nạp lần đầu khi localStorage tr
 app.js        router hash + 7 view: thư viện, chi tiết, editor, 4 chế độ học
 ```
 
-Tổng cộng khoảng 1.400 dòng, không phụ thuộc thư viện ngoài.
+Tổng cộng khoảng 1.450 dòng, không phụ thuộc thư viện ngoài.
 
 ### Mô hình dữ liệu
 
