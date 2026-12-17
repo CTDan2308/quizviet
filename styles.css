@@ -91,7 +91,7 @@ main{flex:1;padding:28px 20px 60px}
 .row-between{display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between}
 
 /* ============ inputs ============ */
-input[type=text],input[type=search],textarea,select{
+input[type=text],input[type=search],input[type=number],textarea,select{
   width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--border);
   background:var(--surface);color:var(--text);font:inherit;
 }
@@ -218,3 +218,39 @@ label.row{gap:6px;margin-bottom:0}
 .preview-row span:first-child{flex:0 0 38%;font-weight:700;word-break:break-word}
 .preview-row span:last-child{flex:1;color:var(--muted);word-break:break-word}
 .preview-more{font-size:.82rem;color:var(--muted)}
+
+/* ============ đọc to, phân loại thẻ, câu hỏi A–D ============ */
+.say{background:none;border:0;font-size:1rem;cursor:pointer;opacity:.55;padding:0 4px}
+.say:hover{opacity:1}
+.fc-stage{position:relative}
+.fc-say{position:absolute;top:12px;right:12px;z-index:2}
+.fc-opts{margin-top:16px;font-size:1rem;font-weight:500;text-align:left;color:var(--muted);line-height:1.7}
+.track-still{color:var(--bad)}
+.track-know{color:var(--ok)}
+.ans-ok{color:var(--ok)}
+.mcq-hint{font-size:.85rem;margin-bottom:10px}
+.mcq-hint p{margin:0 0 6px}
+.mcq-hint pre{margin:0;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);
+  font-size:.82rem;white-space:pre-wrap}
+
+/* ============ ôn thi ============ */
+.exam-head{position:sticky;top:72px;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 16px;margin-bottom:16px}
+.exam-head .timer.warn{color:var(--bad)}
+.exam-head b,.exam-head .timer{white-space:nowrap}
+.exam-layout{display:grid;gap:18px;grid-template-columns:1fr 250px;align-items:start}
+.exam-layout aside{position:sticky;top:140px}
+.exam-choices{grid-template-columns:1fr}
+.palette{display:grid;grid-template-columns:repeat(auto-fill,minmax(38px,1fr));gap:6px;margin:12px 0}
+.pal{height:38px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);
+  font:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
+.pal.ans{background:var(--brand);border-color:var(--brand);color:#fff}
+.pal.flag{border:2px solid var(--accent)}
+.pal.cur{outline:2px solid var(--text);outline-offset:1px}
+.result-big small{font-size:1.2rem;color:var(--muted);font-weight:700}
+.only-wrong .exam-review:not(.is-wrong){display:none}
+@media (max-width:760px){
+  .exam-layout{grid-template-columns:1fr}
+  .exam-layout aside{position:static}
+  .exam-head .btn-ghost{display:none}
+}

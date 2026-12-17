@@ -1,6 +1,25 @@
 /* QuizViet — học phần mẫu, nạp lần đầu khi localStorage còn trống */
 window.SAMPLE_SETS = [
   {
+    id: "sample-dia-ly-tn",
+    title: "Ôn thi Địa lý Việt Nam — trắc nghiệm 4 đáp án",
+    desc: "Đề mẫu dạng A, B, C, D. Vào chế độ Ôn thi để làm như thi thật.",
+    terms: [
+      { term: "Thủ đô của Việt Nam là thành phố nào?", def: "Hà Nội", options: ["Hà Nội", "Huế", "Đà Nẵng", "TP. Hồ Chí Minh"] },
+      { term: "Đỉnh núi cao nhất Việt Nam là?", def: "Fansipan", options: ["Pu Si Lung", "Fansipan", "Ngọc Linh", "Tây Côn Lĩnh"] },
+      { term: "Con sông nào chảy qua Hà Nội?", def: "Sông Hồng", options: ["Sông Hương", "Sông Hàn", "Sông Hồng", "Sông Sài Gòn"] },
+      { term: "Quần đảo Hoàng Sa thuộc địa phương nào?", def: "Đà Nẵng", options: ["Khánh Hoà", "Quảng Ngãi", "Bình Định", "Đà Nẵng"] },
+      { term: "Đồng bằng lớn nhất nước ta là?", def: "Đồng bằng sông Cửu Long", options: ["Đồng bằng sông Hồng", "Đồng bằng sông Cửu Long", "Đồng bằng duyên hải miền Trung", "Đồng bằng Thanh – Nghệ"] },
+      { term: "Đèo Hải Vân nằm giữa hai địa phương nào?", def: "Huế và Đà Nẵng", options: ["Huế và Đà Nẵng", "Quảng Bình và Quảng Trị", "Khánh Hoà và Phú Yên", "Lào Cai và Lai Châu"] },
+      { term: "Mũi Cà Mau là điểm cực nào trên phần đất liền Việt Nam?", def: "Cực Nam", options: ["Cực Bắc", "Cực Đông", "Cực Nam", "Cực Tây"] },
+      { term: "Khí hậu Việt Nam thuộc kiểu nào?", def: "Nhiệt đới ẩm gió mùa", options: ["Ôn đới lục địa", "Cận nhiệt Địa Trung Hải", "Hoang mạc", "Nhiệt đới ẩm gió mùa"] },
+      { term: "Sông Mê Kông chảy vào Việt Nam với hai nhánh chính là?", def: "Sông Tiền và sông Hậu", options: ["Sông Tiền và sông Hậu", "Sông Đà và sông Lô", "Sông Mã và sông Chu", "Sông Cả và sông La"] },
+      { term: "Dãy núi dài nhất Việt Nam là?", def: "Trường Sơn", options: ["Hoàng Liên Sơn", "Trường Sơn", "Con Voi", "Bạch Mã"] },
+      { term: "Thành phố nào được gọi là \"thành phố hoa phượng đỏ\"?", def: "Hải Phòng", options: ["Đà Lạt", "Huế", "Hải Phòng", "Cần Thơ"] },
+      { term: "Thành phố Đà Lạt nằm trên cao nguyên nào?", def: "Lâm Viên", options: ["Đắk Lắk", "Pleiku", "Mộc Châu", "Lâm Viên"] }
+    ]
+  },
+  {
     id: "sample-toeic-600",
     title: "Từ vựng TOEIC — 20 từ cốt lõi",
     desc: "Nhóm từ thường gặp trong phần Reading của đề TOEIC.",

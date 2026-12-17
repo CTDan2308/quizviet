@@ -33,6 +33,33 @@
   }
   function plural(n, word) { return n + " " + word; }
   function fmtTime(ms) { return (ms / 1000).toFixed(1) + "s"; }
+  function mmss(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2);
+  }
+  /* điểm thang 10, dấu phẩy thập phân kiểu Việt Nam: 8,25 */
+  function fmtScore(right, total) { return String(Math.round(right / total * 1000) / 100).replace(".", ","); }
+
+  var LETTERS = window.MCQ.LETTERS;
+  function isMCQ(set) { return set.terms.some(function (t) { return t.options; }); }
+  function unit(set) { return isMCQ(set) ? "câu hỏi" : "thẻ"; }
+  function letterOf(t) { return LETTERS[t.options.indexOf(t.def)]; }
+  /* 4 lựa chọn cho một thẻ: dùng đáp án có sẵn nếu là câu hỏi A–D,
+     không thì lấy định nghĩa của 3 thẻ khác làm đáp án nhiễu */
+  function choicesFor(set, t, keepOrder) {
+    if (t.options) return keepOrder ? t.options.slice() : shuffle(t.options);
+    var pool = set.terms.filter(function (x) { return x.id !== t.id && x.def !== t.def; });
+    return shuffle([t.def].concat(shuffle(pool).slice(0, 3).map(function (x) { return x.def; })));
+  }
+
+  /* đọc to như nút loa của Quizlet; có dấu tiếng Việt thì đọc giọng Việt */
+  function speak(text) {
+    if (!("speechSynthesis" in window)) return toast("Trình duyệt không hỗ trợ đọc thành tiếng.");
+    speechSynthesis.cancel();
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text) ? "vi-VN" : "en-US";
+    speechSynthesis.speak(u);
+  }
 
   var toastTimer = null;
   function toast(msg) {
@@ -66,13 +93,18 @@
         created: s.created || Date.now(),
         updated: s.updated || Date.now(),
         lastScore: typeof s.lastScore === "number" ? s.lastScore : null,
+        examWrong: Array.isArray(s.examWrong) ? s.examWrong : [],   // id các câu đang làm sai ở chế độ Ôn thi
+        exams: Array.isArray(s.exams) ? s.exams.slice(0, 10) : [],  // 10 lần ôn thi gần nhất
         terms: (s.terms || []).map(function (t) {
           return {
             id: t.id || uid(),
             term: t.term || "",
             def: t.def || "",
             starred: !!t.starred,
-            box: typeof t.box === "number" ? t.box : 0
+            box: typeof t.box === "number" ? t.box : 0,
+            // câu hỏi A–D: options là 4 đáp án theo thứ tự, def là đáp án đúng
+            options: Array.isArray(t.options) && t.options.length === 4 && t.options.indexOf(t.def) >= 0
+              ? t.options.map(String) : undefined
           };
         })
       };
@@ -131,7 +163,8 @@
     [/^\/set\/([^\/]+)\/flashcards$/, function (id) { viewFlashcards(id); }],
     [/^\/set\/([^\/]+)\/learn$/, function (id) { viewLearn(id); }],
     [/^\/set\/([^\/]+)\/test$/, function (id) { viewTest(id); }],
-    [/^\/set\/([^\/]+)\/match$/, function (id) { viewMatch(id); }]
+    [/^\/set\/([^\/]+)\/match$/, function (id) { viewMatch(id); }],
+    [/^\/set\/([^\/]+)\/exam$/, function (id) { viewExam(id); }]
   ];
 
   function route() {
@@ -188,7 +221,7 @@
       $("#grid").innerHTML = list.map(function (s) {
         var done = mastered(s), pct = s.terms.length ? Math.round(done / s.terms.length * 100) : 0;
         return '<article class="card set-card" data-open="' + esc(s.id) + '" tabindex="0">' +
-          '<span class="chip">' + plural(s.terms.length, "thẻ") + '</span>' +
+          '<span class="chip">' + plural(s.terms.length, unit(s)) + '</span>' +
           '<h3>' + esc(s.title) + '</h3>' +
           (s.desc ? '<p class="muted" style="font-size:.88rem;margin:0">' + esc(s.desc) + '</p>' : '') +
           '<div class="bar" style="margin-top:8px"><i style="width:' + pct + '%"></i></div>' +
@@ -224,7 +257,8 @@
       ["flashcards", "🗂️", "Thẻ ghi nhớ"],
       ["learn", "🎯", "Học"],
       ["test", "📝", "Kiểm tra"],
-      ["match", "🧩", "Ghép thẻ"]
+      ["match", "🧩", "Ghép thẻ"],
+      ["exam", "⏱️", "Ôn thi"]
     ].map(function (m) {
       return '<button class="mode" data-mode="' + m[0] + '"><span class="ic">' + m[1] + '</span>' + m[2] + '</button>';
     }).join("");
@@ -234,7 +268,7 @@
       '<section class="hero">' +
         '<h1>' + esc(set.title) + '</h1>' +
         (set.desc ? '<p class="muted">' + esc(set.desc) + '</p>' : '') +
-        '<p class="muted">' + plural(set.terms.length, "thẻ") + ' · đã thuộc ' + done + '/' + set.terms.length + ' (' + pct + '%)</p>' +
+        '<p class="muted">' + plural(set.terms.length, unit(set)) + ' · đã thuộc ' + done + '/' + set.terms.length + ' (' + pct + '%)</p>' +
         '<div class="bar" style="max-width:360px"><i style="width:' + pct + '%"></i></div>' +
       '</section>' +
       '<div class="modes">' + modes + '</div>' +
@@ -251,8 +285,15 @@
         (set.terms.length ? set.terms.map(function (t) {
           return '<div class="term">' +
             '<div class="t">' + esc(t.term) + '</div>' +
-            '<div class="d">' + esc(t.def) + '</div>' +
-            '<div class="st"><button class="star' + (t.starred ? " on" : "") + '" data-star="' + esc(t.id) + '" title="Đánh dấu thẻ khó">★</button></div>' +
+            '<div class="d">' + (t.options
+              ? t.options.map(function (o, k) {
+                  return o === t.def ? '<b class="ans-ok">' + LETTERS[k] + '. ' + esc(o) + ' ✔</b>' : LETTERS[k] + '. ' + esc(o);
+                }).join("<br>")
+              : esc(t.def)) + '</div>' +
+            '<div class="st">' +
+              '<button class="say" data-say="' + esc(t.id) + '" title="Đọc to" aria-label="Đọc to">🔊</button>' +
+              '<button class="star' + (t.starred ? " on" : "") + '" data-star="' + esc(t.id) + '" title="Đánh dấu thẻ khó">★</button>' +
+            '</div>' +
             '</div>';
         }).join("") : '<div class="empty">Học phần này chưa có thẻ nào.</div>') +
       '</div>');
@@ -264,6 +305,8 @@
       });
     });
     $("#termList").addEventListener("click", function (e) {
+      var s = e.target.closest("[data-say]");
+      if (s) set.terms.forEach(function (t) { if (t.id === s.getAttribute("data-say")) speak(t.term); });
       var b = e.target.closest("[data-star]");
       if (!b) return;
       var tid = b.getAttribute("data-star");
@@ -274,6 +317,8 @@
     $("#resetBtn").addEventListener("click", function () {
       set.terms.forEach(function (t) { t.box = 0; });
       set.lastScore = null;
+      set.examWrong = [];
+      set.exams = [];
       Store.upsert(set);
       toast("Đã xoá tiến độ học phần.");
       viewSet(id);
@@ -285,9 +330,12 @@
       go("/");
     });
     $("#exportBtn").addEventListener("click", function () {
-      var csv = "term,definition\n" + set.terms.map(function (t) {
-        return '"' + t.term.replace(/"/g, '""') + '","' + t.def.replace(/"/g, '""') + '"';
-      }).join("\n");
+      var q = function (s) { return '"' + String(s).replace(/"/g, '""') + '"'; };
+      var csv = isMCQ(set)
+        ? "question,A,B,C,D,answer\n" + set.terms.map(function (t) {
+            return [t.term].concat(t.options || [t.def, "", "", ""]).map(q).join(",") + "," + (t.options ? letterOf(t) : "A");
+          }).join("\n")
+        : "term,definition\n" + set.terms.map(function (t) { return q(t.term) + "," + q(t.def); }).join("\n");
       var blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
       var a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -304,7 +352,9 @@
     var set = id ? Store.get(id) : null;
     if (id && !set) return render('<div class="card panel empty">Học phần không tồn tại.</div>');
     var isNew = !set;
-    var body = set ? set.terms.map(function (t) { return t.term + "\t" + t.def; }).join("\n") : "";
+    var mcqSet = set && isMCQ(set);
+    var body = !set ? "" : mcqSet ? window.MCQ.stringify(set.terms)
+      : set.terms.map(function (t) { return t.term + "\t" + t.def; }).join("\n");
 
     render('' +
       '<p class="muted" style="font-size:.9rem;margin-bottom:14px"><a href="#/" data-link>&larr; Thư viện</a></p>' +
@@ -314,7 +364,12 @@
           '<input type="text" id="title" placeholder="VD: Từ vựng Unit 5 — Lớp 9" value="' + esc(set ? set.title : "") + '"></div>' +
         '<div class="field"><label for="desc">Mô tả (không bắt buộc)</label>' +
           '<input type="text" id="desc" placeholder="Ghi chú ngắn về học phần" value="' + esc(set ? set.desc : "") + '"></div>' +
-        '<div class="field"><label>Cách tách dữ liệu</label>' +
+        '<div class="field"><label for="fmt">Kiểu học phần</label>' +
+          '<select id="fmt" style="max-width:440px">' +
+            '<option value="pair">Thuật ngữ – định nghĩa (thẻ ghi nhớ)</option>' +
+            '<option value="mcq">Câu hỏi trắc nghiệm 4 đáp án (A, B, C, D)</option>' +
+          '</select></div>' +
+        '<div class="field" id="sepField"><label>Cách tách dữ liệu</label>' +
           '<div class="sep-grid">' +
             '<div>' +
               '<span class="sep-lbl">Giữa thuật ngữ và định nghĩa</span>' +
@@ -342,6 +397,12 @@
             '</div>' +
           '</div></div>' +
         '<div class="field"><label for="bulk">Danh sách thẻ</label>' +
+          '<div class="muted mcq-hint" id="mcqHint" hidden>' +
+            '<p>Mỗi câu: dòng câu hỏi, 4 dòng đáp án <b>A. B. C. D.</b> rồi dòng <b>Đáp án: …</b>. ' +
+            'Có thể thay dòng "Đáp án" bằng dấu <b>*</b> trước đáp án đúng, để đáp án ngắn chung một dòng, ' +
+            'hoặc dán bảng Excel 6 cột: <b>câu hỏi | A | B | C | D | đáp án</b>.</p>' +
+            '<pre>Câu 1: Thủ đô của Việt Nam là?\nA. Hà Nội\nB. Huế\nC. Đà Nẵng\nD. TP. Hồ Chí Minh\nĐáp án: A</pre>' +
+          '</div>' +
           '<p class="muted" style="font-size:.85rem;margin:-2px 0 8px">Gõ <b>Tab</b> ngay trong ô để chèn ký tự tab. Muốn rời ô bằng bàn phím thì nhấn <b>Esc</b> rồi <b>Tab</b>. Dán trực tiếp từ Excel / Google Sheets đều được.</p>' +
           '<textarea id="bulk" rows="14" placeholder="acquire&#9;giành được, tiếp thu&#10;allocate&#9;phân bổ">' + esc(body) + '</textarea></div>' +
         '<div id="preview" class="preview"></div>' +
@@ -395,18 +456,23 @@
       }).filter(Boolean);
     }
 
-    function updateCount() {
-      var text = $("#bulk").value;
+    function mcqMode() { return $("#fmt").value === "mcq"; }
+    function parse(text) {
+      if (mcqMode()) return window.MCQ.parse(text);
       var pairs = parseBulk(text);
-      var chunks = splitCards(text).filter(function (c) { return c.trim(); }).length;
-      var bad = chunks - pairs.length;
-      $("#count").textContent = pairs.length + " thẻ hợp lệ" +
-        (bad > 0 ? " · " + bad + (bad > 1 ? " dòng chưa tách được" : " dòng chưa tách được") : "");
+      return { pairs: pairs, bad: splitCards(text).filter(function (c) { return c.trim(); }).length - pairs.length };
+    }
+
+    function updateCount() {
+      var r = parse($("#bulk").value), pairs = r.pairs, bad = r.bad;
+      $("#count").textContent = pairs.length + (mcqMode() ? " câu hợp lệ" : " thẻ hợp lệ") +
+        (bad > 0 ? " · " + bad + (mcqMode() ? " câu chưa đủ 4 đáp án hoặc thiếu đáp án đúng" : " dòng chưa tách được") : "");
       var pv = $("#preview");
       if (!pairs.length) { pv.innerHTML = ""; return; }
       pv.innerHTML = '<div class="preview-head">Xem trước cách tách</div>' +
         pairs.slice(0, 3).map(function (p) {
-          return '<div class="preview-row"><span>' + esc(p.term) + '</span><span>' + esc(p.def) + '</span></div>';
+          return '<div class="preview-row"><span>' + esc(p.term) + '</span><span>' +
+            (p.options ? "✔ " + letterOf(p) + ". " : "") + esc(p.def) + '</span></div>';
         }).join("") +
         (pairs.length > 3 ? '<div class="preview-more">… và ' + (pairs.length - 3) + ' thẻ nữa</div>' : "");
     }
@@ -415,8 +481,11 @@
     function syncSepUI() {
       $("#sepTermCustom").hidden = $("#sepTerm").value !== "custom";
       $("#sepCardCustom").hidden = $("#sepCard").value !== "custom";
+      $("#sepField").hidden = mcqMode();
+      $("#mcqHint").hidden = !mcqMode();
       try {
         localStorage.setItem("quizviet.sep", JSON.stringify({
+          f: $("#fmt").value,
           t: $("#sepTerm").value, tc: $("#sepTermCustom").value,
           c: $("#sepCard").value, cc: $("#sepCardCustom").value
         }));
@@ -425,12 +494,14 @@
     }
     try {
       var pref = JSON.parse(localStorage.getItem("quizviet.sep") || "{}");
+      if (pref.f) $("#fmt").value = pref.f;
       if (pref.t) $("#sepTerm").value = pref.t;
       if (pref.tc) $("#sepTermCustom").value = pref.tc;
       if (pref.c) $("#sepCard").value = pref.c;
       if (pref.cc) $("#sepCardCustom").value = pref.cc;
     } catch (e) {}
-    ["#sepTerm", "#sepCard", "#sepTermCustom", "#sepCardCustom"].forEach(function (s) {
+    if (set) $("#fmt").value = mcqSet ? "mcq" : "pair";   // sửa học phần cũ thì theo đúng kiểu của nó
+    ["#fmt", "#sepTerm", "#sepCard", "#sepTermCustom", "#sepCardCustom"].forEach(function (s) {
       $(s).addEventListener("change", syncSepUI);
       $(s).addEventListener("input", syncSepUI);
     });
@@ -461,9 +532,9 @@
 
     $("#saveBtn").addEventListener("click", function () {
       var title = $("#title").value.trim();
-      var pairs = parseBulk($("#bulk").value);
+      var pairs = parse($("#bulk").value).pairs;
       if (!title) return toast("Vui lòng nhập tiêu đề học phần.");
-      if (!pairs.length) return toast("Cần ít nhất một thẻ hợp lệ.");
+      if (!pairs.length) return toast(mcqMode() ? "Cần ít nhất một câu hỏi đủ 4 đáp án và có đáp án đúng." : "Cần ít nhất một thẻ hợp lệ.");
 
       var old = {};
       if (set) set.terms.forEach(function (t) { old[t.term + "|" + t.def] = t; });
@@ -478,11 +549,12 @@
           term: p.term,
           def: p.def,
           starred: prev ? prev.starred : false,
-          box: prev ? prev.box : 0
+          box: prev ? prev.box : 0,
+          options: p.options
         };
       });
       Store.upsert(Store.normalizeSet(target));
-      toast("Đã lưu " + plural(pairs.length, "thẻ") + ".");
+      toast("Đã lưu " + plural(pairs.length, mcqMode() ? "câu hỏi" : "thẻ") + ".");
       go("/set/" + encodeURIComponent(target.id));
     });
   }
@@ -490,12 +562,21 @@
   /* =========================================================
      4. THẺ GHI NHỚ
      ========================================================= */
-  function viewFlashcards(id) {
+  function viewFlashcards(id, onlyIds) {
     var set = Store.get(id);
     if (!set || !set.terms.length) return go("/set/" + encodeURIComponent(id));
-    var order = set.terms.slice(), i = 0, flipped = false, defFirst = false;
+    var order = onlyIds ? set.terms.filter(function (t) { return onlyIds.indexOf(t.id) >= 0; }) : set.terms.slice();
+    var i = 0, flipped = false, defFirst = false;
+    var sorted = {};   // id → true (đã biết) / false (đang học), như chế độ theo dõi tiến độ của Quizlet
 
-    render(crumbs(set, "Thẻ ghi nhớ") +
+    function question(t) {
+      return esc(t.term) + (t.options ? '<div class="fc-opts">' + t.options.map(function (o, k) {
+        return LETTERS[k] + ". " + esc(o);
+      }).join("<br>") + '</div>' : "");
+    }
+    function answer(t) { return (t.options ? letterOf(t) + ". " : "") + esc(t.def); }
+
+    render(crumbs(set, "Thẻ ghi nhớ") + '<div id="fcMain">' +
       '<div class="row-between" style="margin-bottom:10px">' +
         '<h1>Thẻ ghi nhớ</h1>' +
         '<div class="row">' +
@@ -504,21 +585,28 @@
           '<button class="btn btn-sm" id="starOnly">★ Chỉ thẻ khó</button>' +
         '</div>' +
       '</div>' +
-      '<div class="progress-head"><span id="pos"></span><span>Space: lật · ←/→: chuyển thẻ</span></div>' +
+      '<div class="progress-head"><span id="pos"></span><span>Space: lật · ←/→: chuyển thẻ · 1: đang học · 2: đã biết</span></div>' +
       '<div class="bar" style="margin-bottom:14px"><i id="fcBar" style="width:0"></i></div>' +
-      '<div class="fc-stage"><div class="fc" id="fc">' +
-        '<div class="fc-face front"><div class="txt" id="front"></div><div class="hint">Nhấn để lật thẻ</div></div>' +
-        '<div class="fc-face back"><div class="txt" id="back"></div><div class="hint">Nhấn để lật lại</div></div>' +
-      '</div></div>' +
+      '<div class="fc-stage">' +
+        '<button class="icon-btn fc-say" id="sayBtn" title="Đọc to mặt đang xem" aria-label="Đọc to">🔊</button>' +
+        '<div class="fc" id="fc">' +
+          '<div class="fc-face front"><div class="txt" id="front"></div><div class="hint">Nhấn để lật thẻ</div></div>' +
+          '<div class="fc-face back"><div class="txt" id="back"></div><div class="hint">Nhấn để lật lại</div></div>' +
+        '</div>' +
+      '</div>' +
       '<div class="fc-nav">' +
         '<button class="btn" id="prev">← Trước</button>' +
         '<span class="fc-count" id="count"></span>' +
         '<button class="btn" id="next">Sau →</button>' +
       '</div>' +
-      '<div class="row" style="justify-content:center;margin-top:18px">' +
+      '<div class="row" style="justify-content:center;margin-top:16px">' +
+        '<button class="btn track-still" id="stillBtn">✘ Đang học <span class="chip" id="nStill">0</span></button>' +
+        '<button class="btn track-know" id="knowBtn">✔ Đã biết <span class="chip" id="nKnow">0</span></button>' +
+      '</div>' +
+      '<div class="row" style="justify-content:center;margin-top:12px">' +
         '<button class="btn btn-sm" id="markStar">☆ Đánh dấu thẻ này</button>' +
         '<a class="btn btn-sm btn-ghost" href="#/set/' + encodeURIComponent(set.id) + '" data-link>Kết thúc</a>' +
-      '</div>');
+      '</div></div>');
 
     function draw() {
       if (!order.length) { $("#front").textContent = "Không có thẻ nào."; return; }
@@ -526,8 +614,12 @@
       var t = order[i];
       flipped = false;
       $("#fc").classList.remove("flip");
-      $("#front").textContent = defFirst ? t.def : t.term;
-      $("#back").textContent = defFirst ? t.term : t.def;
+      $("#front").innerHTML = defFirst ? answer(t) : question(t);
+      $("#back").innerHTML = defFirst ? question(t) : answer(t);
+      var know = 0, still = 0;
+      order.forEach(function (x) { if (sorted[x.id] === true) know++; else if (sorted[x.id] === false) still++; });
+      $("#nKnow").textContent = know;
+      $("#nStill").textContent = still;
       $("#count").textContent = (i + 1) + " / " + order.length;
       $("#pos").textContent = "Thẻ " + (i + 1) + " trên " + order.length;
       $("#fcBar").style.width = ((i + 1) / order.length * 100) + "%";
@@ -538,11 +630,38 @@
     function flip() { flipped = !flipped; $("#fc").classList.toggle("flip", flipped); }
     function step(d) { i += d; draw(); }
 
+    /* phân loại thẻ rồi sang thẻ sau; hết lượt thì tổng kết và cho ôn lại thẻ đang học */
+    function sortCard(know) {
+      sorted[order[i].id] = know;
+      if (i < order.length - 1) return step(1);
+      var still = order.filter(function (t) { return sorted[t.id] !== true; });
+      onKeys(null);
+      $("#fcMain").innerHTML = '<div class="card panel center">' +
+        '<p style="font-size:3rem;margin:0">' + (still.length ? "💪" : "🎉") + '</p>' +
+        '<h1>' + (still.length ? "Bạn đã biết " + (order.length - still.length) + "/" + order.length + " thẻ"
+          : "Bạn đã biết hết " + plural(order.length, "thẻ") + "!") + '</h1>' +
+        (still.length ? '<p class="muted">Còn ' + plural(still.length, "thẻ") + ' đang học. Ôn lại riêng những thẻ này nhé.</p>' : '') +
+        '<div class="row" style="justify-content:center">' +
+          (still.length ? '<button class="btn btn-primary" id="reStill">Ôn lại ' + plural(still.length, "thẻ") + ' đang học</button>' : '') +
+          '<button class="btn" id="reAll">Học lại tất cả</button>' +
+          '<a class="btn btn-ghost" href="#/set/' + encodeURIComponent(set.id) + '" data-link>Về học phần</a>' +
+        '</div></div>';
+      if (still.length) $("#reStill").addEventListener("click", function () {
+        viewFlashcards(id, still.map(function (t) { return t.id; }));
+      });
+      $("#reAll").addEventListener("click", function () { viewFlashcards(id); });
+    }
+
     draw();
     $("#fc").addEventListener("click", flip);
+    $("#sayBtn").addEventListener("click", function () {
+      speak($(flipped ? "#back" : "#front").textContent);
+    });
+    $("#stillBtn").addEventListener("click", function () { sortCard(false); });
+    $("#knowBtn").addEventListener("click", function () { sortCard(true); });
     $("#prev").addEventListener("click", function () { step(-1); });
     $("#next").addEventListener("click", function () { step(1); });
-    $("#shuffleBtn").addEventListener("click", function () { order = shuffle(order); i = 0; draw(); toast("Đã trộn thẻ."); });
+    $("#shuffleBtn").addEventListener("click", function () { order = shuffle(order); i = 0; sorted = {}; draw(); toast("Đã trộn thẻ."); });
     $("#sideBtn").addEventListener("click", function () {
       defFirst = !defFirst;
       $("#sideBtn").textContent = defFirst ? "Mặt trước: định nghĩa" : "Mặt trước: thuật ngữ";
@@ -567,6 +686,8 @@
       if (e.key === " " || e.key === "Enter") { e.preventDefault(); flip(); }
       else if (e.key === "ArrowRight") step(1);
       else if (e.key === "ArrowLeft") step(-1);
+      else if (e.key === "1") sortCard(false);
+      else if (e.key === "2") sortCard(true);
     });
   }
 
@@ -585,11 +706,6 @@
       queue = shuffle(pending).slice(0, 10);
     }
 
-    function distractors(t, n) {
-      var pool = set.terms.filter(function (x) { return x.id !== t.id && x.def !== t.def; });
-      return shuffle(pool).slice(0, n).map(function (x) { return x.def; });
-    }
-
     function nextQuestion() {
       if (!queue.length) buildQueue();
       if (!queue.length) return finish();
@@ -606,9 +722,10 @@
     }
 
     function drawQuestion() {
-      var useWritten = current.box >= 2 || set.terms.length < 4;
+      // câu hỏi A–D luôn hỏi trắc nghiệm: bắt gõ lại nguyên đáp án là vô lý
+      var useWritten = !current.options && (current.box >= 2 || set.terms.length < 4);
       var html = header() + '<div class="card panel">' +
-        '<p class="muted" style="font-size:.85rem;margin:0">' + (useWritten ? "Nhập định nghĩa" : "Chọn định nghĩa đúng") + '</p>' +
+        '<p class="muted" style="font-size:.85rem;margin:0">' + (useWritten ? "Nhập định nghĩa" : current.options ? "Chọn đáp án đúng" : "Chọn định nghĩa đúng") + '</p>' +
         '<div class="q-prompt">' + esc(current.term) + '</div>';
 
       if (useWritten) {
@@ -618,7 +735,7 @@
             '<button class="btn btn-ghost" id="dontKnow">Chưa biết</button>' +
           '</div>';
       } else {
-        var opts = shuffle([current.def].concat(distractors(current, 3)));
+        var opts = choicesFor(set, current);
         html += '<div class="choices">' + opts.map(function (o, k) {
           return '<button class="choice" data-opt="' + esc(o) + '"><kbd>' + (k + 1) + '</kbd>' + esc(o) + '</button>';
         }).join("") + '</div>';
@@ -761,17 +878,19 @@
   function buildTest(set, n, types) {
     return shuffle(set.terms).slice(0, n).map(function (t, i) {
       var type = types[i % types.length];
+      if (t.options && type === "wr") type = "mc";
       if (type === "mc") {
-        var pool = set.terms.filter(function (x) { return x.id !== t.id && x.def !== t.def; });
-        var opts = shuffle([t.def].concat(shuffle(pool).slice(0, 3).map(function (x) { return x.def; })));
-        return { type: "mc", term: t, prompt: t.term, options: opts, answer: t.def };
+        return { type: "mc", term: t, prompt: t.term, options: choicesFor(set, t), answer: t.def };
       }
       if (type === "tf") {
         var truthy = Math.random() < 0.5;
         var shown = t.def;
         if (!truthy) {
-          var others = set.terms.filter(function (x) { return x.id !== t.id && x.def !== t.def; });
-          if (others.length) shown = shuffle(others)[0].def; else truthy = true;
+          // câu hỏi A–D thì lấy một đáp án sai của chính nó, nghe hợp lý hơn
+          var others = t.options
+            ? t.options.filter(function (o) { return o !== t.def; })
+            : set.terms.filter(function (x) { return x.id !== t.id && x.def !== t.def; }).map(function (x) { return x.def; });
+          if (others.length) shown = shuffle(others)[0]; else truthy = true;
         }
         return { type: "tf", term: t, prompt: t.term, shown: shown, answer: truthy ? "true" : "false" };
       }
@@ -968,6 +1087,228 @@
     }
 
     $("#restart").addEventListener("click", function () { clearInterval(timer); viewMatch(id); });
+  }
+
+  /* =========================================================
+     8. ÔN THI — đề trắc nghiệm 4 đáp án, tính giờ, chấm thang 10
+     ========================================================= */
+  function suggestMins(n) { return Math.ceil(n * 1.25); }   // như đề THPT: 40 câu / 50 phút
+
+  function viewExam(id) {
+    var set = Store.get(id);
+    if (!set || !set.terms.length) return go("/set/" + encodeURIComponent(id));
+    var usable = set.terms.filter(function (t) { return choicesFor(set, t).length === 4; });
+    if (!usable.length) {
+      toast("Cần ít nhất 4 thẻ có định nghĩa khác nhau, hoặc học phần dạng câu hỏi 4 đáp án.");
+      return go("/set/" + encodeURIComponent(id));
+    }
+    var scopes = {
+      all: usable,
+      wrong: usable.filter(function (t) { return set.examWrong.indexOf(t.id) >= 0; }),
+      star: usable.filter(function (t) { return t.starred; })
+    };
+    var n0 = Math.min(40, usable.length);
+
+    render(crumbs(set, "Ôn thi") +
+      '<h1>Ôn thi trắc nghiệm</h1>' +
+      '<p class="muted">Đề 4 đáp án A–D như thi thật: tính giờ, đánh dấu câu phân vân, nộp bài rồi chấm theo thang điểm 10. ' +
+        'Câu làm sai được ghi lại để ôn riêng lần sau.</p>' +
+      '<div class="card panel">' +
+        '<div class="sep-grid">' +
+          '<div class="field"><label for="scope">Phạm vi câu hỏi</label><select id="scope">' +
+            '<option value="all">Tất cả (' + scopes.all.length + ' câu)</option>' +
+            (scopes.wrong.length ? '<option value="wrong">Câu đang làm sai (' + scopes.wrong.length + ')</option>' : '') +
+            (scopes.star.length ? '<option value="star">Câu đánh dấu ★ (' + scopes.star.length + ')</option>' : '') +
+          '</select></div>' +
+          '<div class="field"><label for="num">Số câu</label><input type="number" id="num" min="1" value="' + n0 + '"></div>' +
+          '<div class="field"><label for="mins">Thời gian (phút, 0 = không giới hạn)</label>' +
+            '<input type="number" id="mins" min="0" value="' + suggestMins(n0) + '"></div>' +
+        '</div>' +
+        '<div class="row" style="margin-bottom:18px">' +
+          '<label class="row" style="font-weight:500"><input type="checkbox" id="shufQ" checked> Trộn thứ tự câu hỏi</label>' +
+          '<label class="row" style="font-weight:500"><input type="checkbox" id="shufA" checked> Trộn thứ tự đáp án</label>' +
+        '</div>' +
+        '<button class="btn btn-primary btn-lg" id="startBtn">Bắt đầu làm bài</button>' +
+      '</div>' +
+      (set.exams.length ? '<h2>Lịch sử ôn thi</h2><div class="card">' + set.exams.map(function (x) {
+        return '<div class="term"><div class="t">' + fmtScore(x.right, x.total) + ' điểm</div>' +
+          '<div class="d">' + x.right + '/' + x.total + ' câu đúng · làm trong ' + mmss(x.ms) + ' · ' +
+          new Date(x.at).toLocaleString("vi-VN") + '</div></div>';
+      }).join("") + '</div>' : ''));
+
+    $("#scope").addEventListener("change", function () {
+      var n = Math.min(40, scopes[this.value].length);
+      $("#num").value = n;
+      $("#mins").value = suggestMins(n);
+    });
+    $("#num").addEventListener("input", function () {
+      var n = parseInt(this.value, 10);
+      if (n > 0) $("#mins").value = suggestMins(n);
+    });
+    $("#startBtn").addEventListener("click", function () {
+      var pool = scopes[$("#scope").value];
+      var n = Math.max(1, Math.min(pool.length, parseInt($("#num").value, 10) || pool.length));
+      var keep = !$("#shufA").checked;
+      var picked = ($("#shufQ").checked ? shuffle(pool) : pool).slice(0, n);
+      runExam(set, picked.map(function (t) { return { t: t, opts: choicesFor(set, t, keep) }; }),
+        Math.max(0, parseFloat($("#mins").value) || 0) * 60000);
+    });
+  }
+
+  function runExam(set, qs, limitMs) {
+    var ans = qs.map(function () { return null; });     // chỉ số đáp án đã chọn trong q.opts
+    var flag = qs.map(function () { return false; });
+    var cur = 0, start = Date.now(), done = false, timer = null;
+
+    render(crumbs(set, "Ôn thi") +
+      '<div class="card exam-head">' +
+        '<b id="exPos"></b>' +
+        '<span class="timer" id="exClock"></span>' +
+        '<div class="row">' +
+          '<a class="btn btn-sm btn-ghost" href="#/set/' + encodeURIComponent(set.id) + '" data-link>Thoát</a>' +
+          '<button class="btn btn-sm btn-primary" id="exSubmit">Nộp bài</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="exam-layout">' +
+        '<div>' +
+          '<div class="card panel" id="exQ"></div>' +
+          '<div class="row">' +
+            '<button class="btn" id="exPrev">← Câu trước</button>' +
+            '<button class="btn" id="exFlag"></button>' +
+            '<button class="btn" id="exNext">Câu sau →</button>' +
+          '</div>' +
+          '<p class="muted" style="font-size:.85rem;margin-top:12px">Phím tắt: A–D hoặc 1–4 chọn đáp án · ←/→ chuyển câu · F đánh dấu câu phân vân</p>' +
+        '</div>' +
+        '<aside class="card panel">' +
+          '<b>Bảng câu hỏi</b>' +
+          '<div class="palette" id="exPal"></div>' +
+          '<p class="muted" id="exLeft" style="font-size:.85rem;margin:0"></p>' +
+        '</aside>' +
+      '</div>');
+
+    function draw() {
+      var q = qs[cur];
+      $("#exPos").textContent = "Câu " + (cur + 1) + " / " + qs.length;
+      $("#exQ").innerHTML = '<div class="q-prompt">' + esc(q.t.term) + '</div>' +
+        '<div class="choices exam-choices">' + q.opts.map(function (o, k) {
+          return '<button class="choice' + (ans[cur] === k ? " sel" : "") + '" data-k="' + k + '"><kbd>' + LETTERS[k] + '</kbd>' + esc(o) + '</button>';
+        }).join("") + '</div>';
+      $("#exFlag").textContent = flag[cur] ? "🚩 Bỏ đánh dấu" : "🚩 Đánh dấu";
+      $("#exPrev").disabled = cur === 0;
+      $("#exNext").disabled = cur === qs.length - 1;
+      $("#exPal").innerHTML = qs.map(function (_, i) {
+        return '<button class="pal' + (ans[i] != null ? " ans" : "") + (flag[i] ? " flag" : "") + (i === cur ? " cur" : "") +
+          '" data-go="' + i + '" aria-label="Câu ' + (i + 1) + '">' + (i + 1) + '</button>';
+      }).join("");
+      var blank = ans.filter(function (a) { return a == null; }).length;
+      $("#exLeft").textContent = "Đã làm " + (qs.length - blank) + "/" + qs.length + " câu" +
+        (flag.indexOf(true) >= 0 ? " · 🚩 " + flag.filter(Boolean).length + " câu phân vân" : "");
+    }
+    function move(d) { cur = Math.max(0, Math.min(qs.length - 1, cur + d)); draw(); }
+    function pick(k) { ans[cur] = k; draw(); }
+    function toggleFlag() { flag[cur] = !flag[cur]; draw(); }
+
+    function tick() {
+      var c = $("#exClock");
+      if (!c || done) return clearInterval(timer);         // đã rời trang thi
+      var used = Date.now() - start;
+      if (!limitMs) { c.textContent = "⏱ " + mmss(used); return; }
+      var rem = limitMs - used;
+      c.textContent = "⏱ " + mmss(rem);
+      c.classList.toggle("warn", rem < 60000);
+      if (rem <= 0) { toast("Hết giờ! Bài đã được nộp tự động."); submit(true); }
+    }
+
+    $("#exQ").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-k]");
+      if (b) pick(+b.getAttribute("data-k"));
+    });
+    $("#exPal").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-go]");
+      if (b) { cur = +b.getAttribute("data-go"); draw(); }
+    });
+    $("#exPrev").addEventListener("click", function () { move(-1); });
+    $("#exNext").addEventListener("click", function () { move(1); });
+    $("#exFlag").addEventListener("click", toggleFlag);
+    $("#exSubmit").addEventListener("click", function () { submit(false); });
+    onKeys(function (e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      var k = LETTERS.indexOf(e.key.toUpperCase());
+      if (k < 0 && /^[1-4]$/.test(e.key)) k = +e.key - 1;
+      if (k >= 0) return pick(k);
+      if (e.key === "ArrowRight") move(1);
+      else if (e.key === "ArrowLeft") move(-1);
+      else if (e.key === "f" || e.key === "F") toggleFlag();
+    });
+
+    function submit(force) {
+      if (done) return;
+      var blank = ans.filter(function (a) { return a == null; }).length;
+      var flagged = flag.filter(Boolean).length;
+      if (!force && (blank || flagged) && !confirm(
+        (blank ? "Còn " + blank + " câu chưa làm. " : "") + (flagged ? flagged + " câu đang đánh dấu phân vân. " : "") + "Vẫn nộp bài?")) return;
+      done = true;
+      clearInterval(timer);
+      onKeys(null);
+
+      var used = limitMs ? Math.min(limitMs, Date.now() - start) : Date.now() - start;
+      var right = 0, wrong = [];
+      var res = qs.map(function (q, i) {
+        var c = q.opts.indexOf(q.t.def), ok = ans[i] === c;
+        if (ok) right++; else wrong.push(q);
+        q.t.box = ok ? Math.min(3, q.t.box + 1) : 0;      // cập nhật hộp Leitner như chế độ Kiểm tra
+        var w = set.examWrong.indexOf(q.t.id);
+        if (ok && w >= 0) set.examWrong.splice(w, 1);
+        if (!ok && w < 0) set.examWrong.push(q.t.id);
+        return { q: q, c: c, a: ans[i], ok: ok };
+      });
+      set.exams = [{ at: Date.now(), right: right, total: qs.length, ms: used }].concat(set.exams).slice(0, 10);
+      Store.upsert(set);
+
+      var score = right / qs.length * 10, blankN = ans.filter(function (a) { return a == null; }).length;
+      render(crumbs(set, "Kết quả ôn thi") +
+        '<div class="card panel center">' +
+          '<p class="result-big">' + fmtScore(right, qs.length) + '<small> / 10</small></p>' +
+          '<h2>' + (score >= 8 ? "Rất tốt — sẵn sàng đi thi!" : score >= 6.5 ? "Khá ổn, ôn thêm các câu sai nhé." :
+            score >= 5 ? "Đạt, nhưng cần ôn lại kỹ hơn." : "Cần ôn lại học phần này.") + '</h2>' +
+          '<div class="stats">' +
+            '<div class="stat"><b>' + right + '</b>câu đúng</div>' +
+            '<div class="stat"><b>' + (qs.length - right - blankN) + '</b>câu sai</div>' +
+            '<div class="stat"><b>' + blankN + '</b>bỏ trống</div>' +
+            '<div class="stat"><b>' + mmss(used) + '</b>thời gian làm</div>' +
+          '</div>' +
+          '<div class="row" style="justify-content:center">' +
+            (wrong.length ? '<button class="btn btn-primary" id="redoWrong">Làm lại ' + wrong.length + ' câu chưa đúng</button>' : '') +
+            '<button class="btn" id="newExam">Đề mới</button>' +
+            '<a class="btn" href="#/set/' + encodeURIComponent(set.id) + '" data-link>Về học phần</a>' +
+          '</div>' +
+        '</div>' +
+        '<div class="row-between" style="margin:28px 0 12px">' +
+          '<h2 style="margin:0">Xem lại bài làm</h2>' +
+          '<label class="row" style="font-weight:500"><input type="checkbox" id="onlyWrong"> Chỉ xem câu sai</label>' +
+        '</div>' +
+        '<div id="review">' + res.map(function (r, i) {
+          return '<div class="card panel exam-review' + (r.ok ? "" : " is-wrong") + '">' +
+            '<p class="muted" style="font-size:.82rem;margin:0">Câu ' + (i + 1) + ' · ' +
+              (r.ok ? '<span style="color:var(--ok)">✔ Đúng</span>' : r.a == null ? "Bỏ trống" : '<span style="color:var(--bad)">✘ Sai</span>') + '</p>' +
+            '<div class="q-prompt">' + esc(r.q.t.term) + '</div>' +
+            '<div class="choices exam-choices">' + r.q.opts.map(function (o, k) {
+              return '<div class="choice' + (k === r.c ? " correct" : k === r.a ? " wrong" : "") + '"><kbd>' + LETTERS[k] + '</kbd>' + esc(o) + '</div>';
+            }).join("") + '</div>' +
+          '</div>';
+        }).join("") + '</div>');
+
+      $("#onlyWrong").addEventListener("change", function () { $("#review").classList.toggle("only-wrong", this.checked); });
+      $("#newExam").addEventListener("click", function () { viewExam(set.id); });
+      if (wrong.length) $("#redoWrong").addEventListener("click", function () {
+        runExam(set, shuffle(wrong).map(function (q) { return { t: q.t, opts: choicesFor(set, q.t) }; }),
+          limitMs ? suggestMins(wrong.length) * 60000 : 0);
+      });
+    }
+
+    draw();
+    tick();
+    timer = setInterval(tick, 250);
   }
 
   /* ---------------- khởi động ---------------- */
