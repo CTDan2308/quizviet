@@ -1,6 +1,6 @@
 # QuizViet 📚
 
-Ứng dụng học bằng **thẻ ghi nhớ (flashcard)** theo phong cách Quizlet — viết bằng HTML, CSS và JavaScript thuần, không framework, không cần server, không cần đăng nhập. Mở `index.html` là dùng được.
+Ứng dụng học bằng **thẻ ghi nhớ (flashcard)** theo phong cách Quizlet, tập trung vào **học tiếng Pháp**: đọc đúng giọng Pháp, nghe – viết, tra từ, dịch Pháp ↔ Việt và nghe nhạc YouTube ngay trong lúc học. Viết bằng HTML, CSS và JavaScript thuần, không framework, không cần server, không cần đăng nhập.
 
 > Dự án học tập độc lập, không liên kết với Quizlet Inc.
 
@@ -9,10 +9,19 @@
 | Chế độ | Mô tả |
 |---|---|
 | 🗂️ **Thẻ ghi nhớ** | Lật thẻ bằng chuột hoặc `Space`, chuyển thẻ bằng `←` / `→`, trộn thẻ, đảo mặt trước/sau, lọc riêng các thẻ đã đánh dấu ★. Xếp từng thẻ vào **Đang học / Đã biết** như Quizlet, hết lượt thì ôn lại riêng thẻ đang học. Nút 🔊 đọc to mặt đang xem |
+| 🎧 **Nghe – viết** | Máy đọc thuật ngữ, bạn gõ lại (có nút nghe chậm, gợi ý nghĩa, hàng phím `é è ê à ç ô û œ…`). Chỉ sai dấu hoặc dấu nháy (`lecole` ↔ `l'école`) thì báo **gần đúng**; sai hẳn thì nghe lại ở cuối lượt. Ghi chú giống như `(f)` không bắt gõ |
 | 🎯 **Học** | Hỏi trắc nghiệm lần lượt từng thẻ chưa thuộc (mỗi lượt 10 thẻ). Trả lời **đúng một lần là thuộc**, không hỏi lại; câu **sai** được xếp cuối hàng và hỏi lại đến khi đúng. Hết câu sai thì kết thúc. Học phần dưới 4 thẻ thì hỏi tự luận |
 | 📝 **Kiểm tra** | Tự sinh đề từ học phần: trắc nghiệm, đúng/sai, tự luận. Chọn số câu, chấm điểm theo phần trăm và xem lại từng đáp án |
 | 🧩 **Ghép thẻ** | Game ghép thuật ngữ với định nghĩa, tính thời gian, mỗi lần ghép sai bị cộng 1 giây |
 | ⏱️ **Ôn thi** | Làm đề trắc nghiệm **4 đáp án A–D** như thi thật: đếm ngược thời gian (mặc định 1,25 phút/câu như đề THPT), bảng câu hỏi để nhảy câu, đánh dấu câu phân vân, hết giờ tự nộp. Chấm **thang điểm 10**, xem lại từng câu, làm lại riêng các câu chưa đúng. Câu sai được ghi lại để lần sau chọn phạm vi "Câu đang làm sai"; lưu 10 lần làm gần nhất |
+
+Học ngôn ngữ:
+
+- **Ngôn ngữ của học phần** (Pháp / Anh / Việt) chọn trong trình soạn. Nút 🔊 đọc thuật ngữ bằng giọng của ngôn ngữ đó, nghĩa đọc giọng Việt. Máy thiếu giọng thì app báo cách cài thay vì đọc sai giọng.
+- **Tra từ** (nút 🔍 ở danh sách thẻ, thẻ ghi nhớ, trang *Tra & dịch*): giống đực/cái suy từ mạo từ, nghĩa tiếng Việt, loại từ và nghĩa tiếng Anh từ Wiktionary, phát âm, link Larousse, Le Robert, Wiktionnaire, WordReference, Google Dịch và trang chia động từ (khi là động từ nguyên mẫu).
+- **Dịch Pháp ↔ Việt** ở trang *Tra & dịch*. Chrome máy tính dịch ngay trên máy (Translator API), không giới hạn; trình duyệt khác dùng MyMemory miễn phí (~5.000 ký tự/ngày).
+- **Tự điền nghĩa**: trong trình soạn, dán mỗi dòng một từ tiếng Pháp rồi bấm *✨ Tự điền nghĩa tiếng Việt*; app dịch những dòng chưa có nghĩa.
+- **Trình phát 🎵** ở góc phải: dán link YouTube (video, danh sách phát, YouTube Music) hoặc chọn file nhạc trên máy. Thu nhỏ hay chuyển trang thì nhạc vẫn chạy; có tuỳ chọn bật phụ đề tiếng Pháp. Video bị chủ sở hữu chặn nhúng thì mở trên YouTube; quảng cáo vẫn có như trên YouTube.
 
 Ngoài ra:
 
@@ -40,7 +49,7 @@ Ngoài ra:
 - **3 giao diện**: 🍓 Trắng dâu tây (mặc định), ☀️ Sáng, 🌙 Tối — bấm nút góc phải để đổi.
 - **Câu động viên** ngẫu nhiên ở thư viện và các màn kết quả.
 - **Responsive**, dùng được trên điện thoại.
-- Dữ liệu lưu trong `localStorage` của trình duyệt — không gửi đi đâu cả.
+- Học phần lưu trong `localStorage` của trình duyệt. Chỉ khi bạn tra từ, dịch hoặc mở YouTube thì nội dung đó mới được gửi tới Wiktionary, MyMemory hoặc YouTube.
 
 ## Chạy thử
 
@@ -72,18 +81,20 @@ index.html    khung trang, topbar, nơi render view
 styles.css    design token (biến CSS), light/dark, toàn bộ component
 data.js       5 học phần mẫu, chỉ nạp lần đầu khi localStorage trống
 mcq.js        tách / ghép câu hỏi 4 đáp án A–D (chạy được cả trên Node)
-app.js        router hash + 8 view: thư viện, chi tiết, editor, 5 chế độ học
-test/         node test/mcq.test.js — kiểm tra bộ tách câu hỏi
+helpers.js    đoán ngôn ngữ, bỏ dấu, tách mạo từ, đọc link YouTube (chạy được cả trên Node)
+app.js        router hash + các view: thư viện, chi tiết, editor, 6 chế độ học, tra & dịch; trình phát
+test/         node test/mcq.test.js && node test/helpers.test.js
 ```
 
-Không phụ thuộc thư viện ngoài.
+Không phụ thuộc thư viện ngoài. Dịch vụ ngoài chỉ gọi khi người dùng bấm: Wiktionary REST, MyMemory, YouTube (nhúng + oEmbed lấy tên video).
 
 ### Mô hình dữ liệu
 
 ```js
 {
   id: "abc123",
-  title: "Từ vựng TOEIC",
+  title: "Tiếng Pháp A1",
+  lang: "fr",                 // ngôn ngữ thuật ngữ: fr | en | vi
   desc: "…",
   created: 1765600000000,
   updated: 1765600000000,
@@ -91,7 +102,7 @@ Không phụ thuộc thư viện ngoài.
   examWrong: ["t7"],          // câu đang làm sai ở chế độ Ôn thi
   exams: [{ at, right, total, ms }],  // 10 lần ôn thi gần nhất
   terms: [
-    { id: "t1", term: "acquire", def: "giành được", starred: false, box: 2 },
+    { id: "t1", term: "la fraise", def: "quả dâu tây", starred: false, box: 2 },
     // câu hỏi 4 đáp án: options giữ thứ tự A–D, def là đáp án đúng
     { id: "t2", term: "2 + 2 = ?", def: "4", options: ["3", "4", "5", "6"], starred: false, box: 0 }
   ]
@@ -110,11 +121,12 @@ Không phụ thuộc thư viện ngoài.
 | `A`–`D` hoặc `1`–`4` | Chọn đáp án (chế độ Ôn thi) |
 | `F` | Đánh dấu câu phân vân (chế độ Ôn thi) |
 | `1`–`4` | Chọn đáp án trắc nghiệm (chế độ Học) |
-| `Enter` | Gửi đáp án tự luận / sang câu tiếp theo |
+| `Enter` | Gửi đáp án tự luận / sang câu tiếp theo (cả Nghe – viết) |
+| `Shift` + bấm phím dấu | Chèn chữ hoa có dấu (`É`, `À`…) |
 
 ## Học phần mẫu
 
-Lần mở đầu tiên app nạp sẵn 5 học phần: Ôn thi Địa lý Việt Nam — trắc nghiệm 4 đáp án (12 câu), Từ vựng TOEIC (20 thẻ), Lịch sử Việt Nam — các mốc lớn (12 thẻ), Hoá học — ký hiệu nguyên tố (20 thẻ), Tin học — thuật ngữ lập trình (10 thẻ). Xoá được tự do; muốn nạp lại thì xoá `localStorage` của trang.
+Lần mở đầu tiên app nạp sẵn 5 học phần: Tiếng Pháp A1 — 20 từ đầu tiên (có giống le/la), Ôn thi Địa lý Việt Nam — trắc nghiệm 4 đáp án (12 câu), Lịch sử Việt Nam — các mốc lớn (12 thẻ), Hoá học — ký hiệu nguyên tố (20 thẻ), Tin học — thuật ngữ lập trình (10 thẻ). Xoá được tự do; muốn nạp lại thì xoá `localStorage` của trang.
 
 ## Giấy phép
 

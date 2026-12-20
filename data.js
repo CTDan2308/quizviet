@@ -1,9 +1,38 @@
 /* QuizViet — học phần mẫu, nạp lần đầu khi localStorage còn trống */
 window.SAMPLE_SETS = [
   {
+    id: "sample-tieng-phap-a1",
+    title: "Tiếng Pháp A1 — 20 từ đầu tiên",
+    desc: "Chào hỏi, động từ cơ bản và danh từ có giống (le = giống đực, la = giống cái). Bấm 🔊 để nghe, 🔍 để tra từ.",
+    lang: "fr",
+    terms: [
+      { term: "bonjour", def: "xin chào" },
+      { term: "merci", def: "cảm ơn" },
+      { term: "au revoir", def: "tạm biệt" },
+      { term: "s'il vous plaît", def: "làm ơn, vui lòng" },
+      { term: "être", def: "thì, là, ở" },
+      { term: "avoir", def: "có" },
+      { term: "apprendre", def: "học, học hỏi" },
+      { term: "parler", def: "nói" },
+      { term: "manger", def: "ăn" },
+      { term: "aimer", def: "yêu, thích" },
+      { term: "la fraise", def: "quả dâu tây" },
+      { term: "le pain", def: "bánh mì" },
+      { term: "l'eau (f)", def: "nước" },
+      { term: "le café", def: "cà phê" },
+      { term: "la maison", def: "ngôi nhà" },
+      { term: "l'école (f)", def: "trường học" },
+      { term: "le livre", def: "quyển sách" },
+      { term: "l'étudiant (m)", def: "sinh viên (nam)" },
+      { term: "la famille", def: "gia đình" },
+      { term: "aujourd'hui", def: "hôm nay" }
+    ]
+  },
+  {
     id: "sample-dia-ly-tn",
     title: "Ôn thi Địa lý Việt Nam — trắc nghiệm 4 đáp án",
     desc: "Đề mẫu dạng A, B, C, D. Vào chế độ Ôn thi để làm như thi thật.",
+    lang: "vi",
     terms: [
       { term: "Thủ đô của Việt Nam là thành phố nào?", def: "Hà Nội", options: ["Hà Nội", "Huế", "Đà Nẵng", "TP. Hồ Chí Minh"] },
       { term: "Đỉnh núi cao nhất Việt Nam là?", def: "Fansipan", options: ["Pu Si Lung", "Fansipan", "Ngọc Linh", "Tây Côn Lĩnh"] },
@@ -20,36 +49,10 @@ window.SAMPLE_SETS = [
     ]
   },
   {
-    id: "sample-toeic-600",
-    title: "Từ vựng TOEIC — 20 từ cốt lõi",
-    desc: "Nhóm từ thường gặp trong phần Reading của đề TOEIC.",
-    terms: [
-      { term: "acquire", def: "giành được, mua lại, tiếp thu" },
-      { term: "allocate", def: "phân bổ, phân phối (nguồn lực)" },
-      { term: "appoint", def: "bổ nhiệm, chỉ định" },
-      { term: "assess", def: "đánh giá, định giá" },
-      { term: "comply (with)", def: "tuân thủ, làm theo quy định" },
-      { term: "consolidate", def: "hợp nhất, củng cố" },
-      { term: "deadline", def: "thời hạn cuối cùng" },
-      { term: "deduct", def: "trừ đi, khấu trừ" },
-      { term: "enclose", def: "gửi kèm (trong thư, email)" },
-      { term: "expedite", def: "xúc tiến, làm cho nhanh hơn" },
-      { term: "forecast", def: "dự báo, dự đoán" },
-      { term: "implement", def: "triển khai, thực hiện" },
-      { term: "incentive", def: "sự khuyến khích, tiền thưởng động viên" },
-      { term: "inventory", def: "hàng tồn kho, bản kiểm kê" },
-      { term: "itinerary", def: "lịch trình chuyến đi" },
-      { term: "negotiate", def: "thương lượng, đàm phán" },
-      { term: "reimburse", def: "hoàn trả, bồi hoàn chi phí" },
-      { term: "retain", def: "giữ lại, duy trì" },
-      { term: "subsidiary", def: "công ty con" },
-      { term: "vendor", def: "nhà cung cấp, người bán" }
-    ]
-  },
-  {
     id: "sample-lichsu-vn",
     title: "Lịch sử Việt Nam — các mốc lớn",
     desc: "Sự kiện và năm tương ứng, ôn tập nhanh cho môn Lịch sử.",
+    lang: "vi",
     terms: [
       { term: "938", def: "Ngô Quyền đánh tan quân Nam Hán trên sông Bạch Đằng" },
       { term: "1010", def: "Lý Thái Tổ dời đô từ Hoa Lư về Đại La, đặt tên Thăng Long" },
@@ -69,6 +72,7 @@ window.SAMPLE_SETS = [
     id: "sample-hoa-hoc",
     title: "Hoá học — ký hiệu nguyên tố",
     desc: "Ký hiệu hoá học và tên nguyên tố thường dùng ở THCS – THPT.",
+    lang: "vi",
     terms: [
       { term: "H", def: "Hiđro" }, { term: "He", def: "Heli" },
       { term: "C", def: "Cacbon" }, { term: "N", def: "Nitơ" },
@@ -86,6 +90,7 @@ window.SAMPLE_SETS = [
     id: "sample-tin-hoc",
     title: "Tin học — thuật ngữ lập trình",
     desc: "Khái niệm nền tảng cho người mới học lập trình.",
+    lang: "vi",
     terms: [
       { term: "Biến (variable)", def: "Vùng nhớ có tên, dùng để lưu giá trị có thể thay đổi" },
       { term: "Hằng (constant)", def: "Giá trị được đặt tên và không thay đổi trong lúc chạy" },

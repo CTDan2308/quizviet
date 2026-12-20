@@ -27,7 +27,7 @@
   function normAnswer(s) {
     return String(s || "")
       .toLowerCase()
-      .replace(/[.,;:!?"'()\[\]{}\/\\-]/g, " ")
+      .replace(/[.,;:!?"'’‘«»()\[\]{}\/\\-]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -52,14 +52,175 @@
     return shuffle([t.def].concat(shuffle(pool).slice(0, 3).map(function (x) { return x.def; })));
   }
 
-  /* đọc to như nút loa của Quizlet; có dấu tiếng Việt thì đọc giọng Việt */
-  function speak(text) {
+  /* ngôn ngữ của thuật ngữ trong học phần; nghĩa luôn là tiếng Việt */
+  var LANGS = { fr: ["fr-FR", "tiếng Pháp"], en: ["en-US", "tiếng Anh"], vi: ["vi-VN", "tiếng Việt"] };
+  function termLang(set) { return set.lang || window.QV.guessLang(set.terms.map(function (t) { return t.term; }).join(" ")); }
+  /* học phần mẫu lưu từ bản cũ, khi chưa có trường lang */
+  var OLD_SAMPLE_LANG = { "sample-toeic-600": "en", "sample-dia-ly-tn": "vi", "sample-lichsu-vn": "vi", "sample-hoa-hoc": "vi", "sample-tin-hoc": "vi" };
+
+  /* bỏ ghi chú giống "(f)", "(m)" khi đọc, dịch, chấm: "l'eau (f)" → "l'eau" */
+  function noGender(s) { return String(s || "").replace(/\((?:m|f)\.?\)/gi, "").trim(); }
+
+  /* đọc to như nút loa của Quizlet, đúng giọng của ngôn ngữ */
+  var warnedVoice = {};
+  function speak(text, lang, rate) {
     if (!("speechSynthesis" in window)) return toast("Trình duyệt không hỗ trợ đọc thành tiếng.");
+    lang = LANGS[lang] ? lang : "vi";
     speechSynthesis.cancel();
-    var u = new SpeechSynthesisUtterance(text);
-    u.lang = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text) ? "vi-VN" : "en-US";
+    var u = new SpeechSynthesisUtterance(noGender(text)), voices = speechSynthesis.getVoices();
+    u.lang = LANGS[lang][0];
+    var cands = voices.filter(function (v) { return v.lang.toLowerCase().replace("_", "-").indexOf(lang) === 0; });
+    u.voice = cands.filter(function (v) { return v.lang.replace("_", "-") === u.lang; })[0] || cands[0] || null;
+    if (rate) u.rate = rate;
+    if (!u.voice && voices.length && !warnedVoice[lang]) {
+      warnedVoice[lang] = true;
+      toast("Máy chưa có giọng đọc " + LANGS[lang][1] + ". Hãy mở bằng Chrome hoặc Edge, hoặc cài thêm giọng nói trong Cài đặt Windows.");
+    }
     speechSynthesis.speak(u);
   }
+  if ("speechSynthesis" in window) speechSynthesis.getVoices();   // nạp sẵn danh sách giọng (Chrome nạp trễ)
+
+  /* HTML từ dịch vụ ngoài → chữ thuần; DOMParser không chạy script, không tải ảnh */
+  function plain(html) { return new DOMParser().parseFromString(String(html || ""), "text/html").body.textContent || ""; }
+
+  /* ---------- Dịch: Chrome Translator (trên máy, không giới hạn) → dự phòng MyMemory ---------- */
+  var engines = {}, trCache = {};
+  function engine(from, to) {
+    var k = from + "-" + to;
+    if (!engines[k]) {
+      engines[k] = (!("Translator" in self) ? Promise.resolve(null)
+        : Translator.availability({ sourceLanguage: from, targetLanguage: to }).then(function (a) {
+            return a === "unavailable" ? null : Translator.create({ sourceLanguage: from, targetLanguage: to });
+          })).catch(function () { delete engines[k]; return null; });   // lỗi (vd. cần thao tác người dùng) thì lần sau thử lại
+    }
+    return engines[k];
+  }
+  function myMemory(text, from, to) {
+    // shortcut: MyMemory miễn phí ~5.000 ký tự/ngày/IP, 500 ký tự/lần; dùng nhiều thì chuyển dịch vụ có khoá riêng
+    return fetch("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text.slice(0, 500)) + "&langpair=" + from + "|" + to)
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j.responseStatus != 200) throw new Error(j.responseDetails || "Dịch online đang lỗi");
+        return plain(j.responseData.translatedText);
+      });
+  }
+  function translate(text, from, to) {
+    text = String(text || "").trim();
+    var key = from + ">" + to + "|" + text;
+    if (trCache[key]) return Promise.resolve(trCache[key]);
+    // gói dịch đang tải hoặc API treo thì không chờ quá 2,5 giây, dịch online luôn
+    return Promise.race([engine(from, to), new Promise(function (r) { setTimeout(r, 2500, null); })])
+      .then(function (t) {
+        return t ? t.translate(text).catch(function () { return myMemory(text, from, to); }) : myMemory(text, from, to);
+      })
+      .then(function (r) { trCache[key] = r; return r; });
+  }
+
+  /* ---------- Tra từ: Wiktionary (nghĩa tiếng Anh, loại từ) + dịch sang tiếng Việt + link từ điển ---------- */
+  var POS_VI = { Noun: "Danh từ", Verb: "Động từ", Adjective: "Tính từ", Adverb: "Trạng từ", Pronoun: "Đại từ",
+    Preposition: "Giới từ", Conjunction: "Liên từ", Interjection: "Thán từ", Article: "Mạo từ", Determiner: "Hạn định từ",
+    Phrase: "Cụm từ", "Prepositional phrase": "Cụm giới từ", "Proper noun": "Danh từ riêng", Numeral: "Số từ", Participle: "Phân từ" };
+  var DICT_LINKS = {
+    fr: [["Larousse", "https://www.larousse.fr/dictionnaires/francais/"], ["Le Robert", "https://dictionnaire.lerobert.com/definition/"],
+         ["Wiktionnaire", "https://fr.wiktionary.org/wiki/"], ["WordReference (ví dụ)", "https://www.wordreference.com/fren/"]],
+    en: [["Cambridge Anh–Việt", "https://dictionary.cambridge.org/dictionary/english-vietnamese/"], ["Wiktionary", "https://en.wiktionary.org/wiki/"]]
+  };
+  function wiktionary(word, lang, nounOnly) {
+    function get(w) {
+      return fetch("https://en.wiktionary.org/api/rest_v1/page/definition/" + encodeURIComponent(w.replace(/ /g, "_")))
+        .then(function (r) { return r.ok ? r.json() : null; });
+    }
+    return get(word).then(function (j) {
+      return j || word === word.toLowerCase() ? j : get(word.toLowerCase());
+    }).then(function (j) {
+      var entries = ((j && j[lang]) || []).map(function (e) {
+        var defs = (e.definitions || []).map(function (d) { return plain(d.definition).trim(); }).filter(Boolean);
+        return {
+          pos: POS_VI[e.partOfSpeech] || e.partOfSpeech,
+          noun: /noun/i.test(e.partOfSpeech),
+          // động từ nguyên mẫu, không phải dạng chia ("inflection of fraiser…")
+          verb: e.partOfSpeech === "Verb" && defs.length > 0 && !/inflection of|person (singular|plural)|participle of/i.test(defs[0]),
+          defs: defs.slice(0, 3)
+        };
+      }).filter(function (e) { return e.defs.length; });
+      // "la fraise" có mạo từ thì chỉ giữ nghĩa danh từ
+      if (nounOnly && entries.some(function (e) { return e.noun; })) entries = entries.filter(function (e) { return e.noun; });
+      return entries.slice(0, 4);
+    });
+  }
+
+  var lookupSeq = 0;
+  function openLookup(term, lang, def) {
+    lang = lang === "en" ? "en" : "fr";
+    var dlg = $("#lookupDlg"), seq = ++lookupSeq;
+    var sp = window.QV.splitArticle(term), word = sp.word;
+    var links = DICT_LINKS[lang].map(function (l) {
+      return '<a href="' + esc(l[1] + encodeURIComponent(word)) + '" target="_blank" rel="noopener">' + esc(l[0]) + ' ↗</a>';
+    }).join("") +
+      '<a href="https://translate.google.com/?sl=' + lang + '&tl=vi&op=translate&text=' + esc(encodeURIComponent(noGender(term))) + '" target="_blank" rel="noopener">Google Dịch ↗</a>';
+    dlg.innerHTML = '<div class="lk">' +
+      '<div class="row-between"><div class="lk-word">' + esc(term) +
+        (sp.gender ? ' <span class="chip">' + (sp.gender === "f" ? "giống cái" : "giống đực") + '</span>' : '') + '</div>' +
+        '<div class="row"><button class="icon-btn" id="lkSay" title="Nghe phát âm" aria-label="Nghe phát âm">🔊</button>' +
+        '<button class="icon-btn" id="lkClose" title="Đóng (Esc)" aria-label="Đóng">✕</button></div></div>' +
+      (def ? '<p class="lk-card">Trong thẻ: <b>' + esc(def) + '</b></p>' : '') +
+      '<p class="lk-vi">Nghĩa tiếng Việt: <b id="lkVi">đang dịch…</b></p>' +
+      '<div id="lkDefs" class="lk-defs muted">Đang tra Wiktionary…</div>' +
+      '<div class="lk-links" id="lkLinks">' + links + '</div>' +
+      '<p class="muted lk-note">Từ bạn tra được gửi tới Wiktionary và dịch vụ dịch. Nghĩa tiếng Anh lấy từ Wiktionary (CC BY-SA).</p>' +
+    '</div>';
+    if (!dlg.open) dlg.showModal();
+    $("#lkClose").addEventListener("click", function () { dlg.close(); });
+    $("#lkSay").addEventListener("click", function () { speak(term, lang); });
+    speak(term, lang);
+
+    translate(noGender(term), lang, "vi").then(function (vi) {
+      if (seq === lookupSeq) $("#lkVi").textContent = vi;
+    }, function (e) {
+      if (seq === lookupSeq) $("#lkVi").textContent = "chưa dịch được (" + e.message + ")";
+    });
+    var hasArticle = lang === "fr" && /^(?:(?:le|la|les|un|une|des)\s|l['’])/i.test(term.trim());
+    wiktionary(word, lang, hasArticle).then(function (entries) {
+      if (seq !== lookupSeq) return;
+      $("#lkDefs").classList.remove("muted");
+      $("#lkDefs").innerHTML = entries.length ? '<p class="muted lk-src">Giải nghĩa tiếng Anh (Wiktionary):</p>' + entries.map(function (e) {
+        return '<div class="lk-pos"><b>' + esc(e.pos) + '</b><ol>' + e.defs.map(function (d) { return '<li>' + esc(d) + '</li>'; }).join("") + '</ol></div>';
+      }).join("") : '<p class="muted">Wiktionary chưa có mục cho "' + esc(word) + '". Thử các từ điển bên dưới.</p>';
+      if (lang === "fr" && !hasArticle && entries.some(function (e) { return e.verb; })) {
+        $("#lkLinks").insertAdjacentHTML("afterbegin", '<a href="https://leconjugueur.lefigaro.fr/conjugaison/verbe/' +
+          esc(encodeURIComponent(word.toLowerCase())) + '.html" target="_blank" rel="noopener"><b>Chia động từ ↗</b></a>');
+      }
+    }, function () {
+      if (seq === lookupSeq) $("#lkDefs").textContent = "Không kết nối được Wiktionary. Thử các từ điển bên dưới.";
+    });
+  }
+
+  /* ---------- Hàng phím chữ có dấu tiếng Pháp, chèn vào ô đang gõ ---------- */
+  var ACCENTS = ["é", "è", "ê", "ë", "à", "â", "ç", "î", "ï", "ô", "û", "ù", "ü", "œ", "æ"];
+  function accentBar() {
+    return '<div class="accents" title="Giữ Shift khi bấm để ra chữ hoa">' + ACCENTS.map(function (c) {
+      return '<button type="button" class="acc" data-ch="' + c + '">' + c + '</button>';
+    }).join("") + '</div>';
+  }
+  var lastField = null;
+  document.addEventListener("focusin", function (e) {
+    if (e.target.matches("input[type=text], input[type=search], textarea")) lastField = e.target;
+  });
+  document.addEventListener("mousedown", function (e) { if (e.target.closest(".acc")) e.preventDefault(); });   // giữ con trỏ trong ô
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-ch]");
+    if (!b || !lastField || !document.contains(lastField) || lastField.disabled) return;
+    var ch = e.shiftKey ? b.getAttribute("data-ch").toUpperCase() : b.getAttribute("data-ch");
+    lastField.focus();
+    var ok = false;
+    try { ok = document.execCommand("insertText", false, ch); } catch (err) { ok = false; }
+    if (!ok) {
+      var s = lastField.selectionStart, en = lastField.selectionEnd;
+      lastField.value = lastField.value.slice(0, s) + ch + lastField.value.slice(en);
+      lastField.selectionStart = lastField.selectionEnd = s + ch.length;
+      lastField.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
 
   /* câu động viên, hiện ngẫu nhiên ở thư viện và các màn kết quả */
   var QUOTES = [
@@ -118,6 +279,7 @@
         created: s.created || Date.now(),
         updated: s.updated || Date.now(),
         lastScore: typeof s.lastScore === "number" ? s.lastScore : null,
+        lang: LANGS[s.lang] ? s.lang : OLD_SAMPLE_LANG[s.id] || "",   // rỗng = học phần cũ, đoán từ các thuật ngữ
         examWrong: Array.isArray(s.examWrong) ? s.examWrong : [],   // id các câu đang làm sai ở chế độ Ôn thi
         exams: Array.isArray(s.exams) ? s.exams.slice(0, 10) : [],  // 10 lần ôn thi gần nhất
         terms: (s.terms || []).map(function (t) {
@@ -182,8 +344,12 @@
   var keyHandler = null;
   function onKeys(fn) {
     if (keyHandler) document.removeEventListener("keydown", keyHandler);
-    keyHandler = fn;
-    if (fn) document.addEventListener("keydown", fn);
+    // phím gõ trong trình phát hay hộp tra từ không được kích hoạt phím tắt của màn học
+    keyHandler = fn && function (e) {
+      if ($("#lookupDlg").open || (e.target.closest && e.target.closest("#dock"))) return;
+      fn(e);
+    };
+    if (fn) document.addEventListener("keydown", keyHandler);
   }
 
   var routes = [
@@ -195,7 +361,9 @@
     [/^\/set\/([^\/]+)\/learn$/, function (id) { viewLearn(id); }],
     [/^\/set\/([^\/]+)\/test$/, function (id) { viewTest(id); }],
     [/^\/set\/([^\/]+)\/match$/, function (id) { viewMatch(id); }],
-    [/^\/set\/([^\/]+)\/exam$/, function (id) { viewExam(id); }]
+    [/^\/set\/([^\/]+)\/exam$/, function (id) { viewExam(id); }],
+    [/^\/set\/([^\/]+)\/dictation$/, function (id) { viewDictation(id); }],
+    [/^\/tra-tu$/, function () { viewTools(); }]
   ];
 
   function route() {
@@ -231,6 +399,7 @@
       '</section>' +
       '<div class="toolbar">' +
         '<div class="search"><input type="search" id="q" placeholder="Tìm theo tên học phần hoặc nội dung thẻ…"></div>' +
+        '<a class="btn" href="#/tra-tu" data-link>🔍 Tra &amp; dịch</a>' +
         '<a class="btn btn-primary" href="#/new" data-link>+ Tạo học phần</a>' +
       '</div>' +
       '<div class="grid" id="grid"></div>');
@@ -284,14 +453,16 @@
     var set = Store.get(id);
     if (!set) return render('<div class="card panel empty">Học phần không tồn tại. <a href="#/" data-link>Về thư viện</a></div>');
     var done = mastered(set), pct = set.terms.length ? Math.round(done / set.terms.length * 100) : 0;
+    var lang = termLang(set), mcq = isMCQ(set), canLook = !mcq && lang !== "vi";
 
     var modes = [
       ["flashcards", "🗂️", "Thẻ ghi nhớ"],
       ["learn", "🎯", "Học"],
+      ["dictation", "🎧", "Nghe – viết"],
       ["test", "📝", "Kiểm tra"],
       ["match", "🧩", "Ghép thẻ"],
       ["exam", "⏱️", "Ôn thi"]
-    ].map(function (m) {
+    ].filter(function (m) { return !(mcq && m[0] === "dictation"); }).map(function (m) {
       return '<button class="mode" data-mode="' + m[0] + '"><span class="ic">' + m[1] + '</span>' + m[2] + '</button>';
     }).join("");
 
@@ -300,7 +471,8 @@
       '<section class="hero">' +
         '<h1>' + esc(set.title) + '</h1>' +
         (set.desc ? '<p class="muted">' + esc(set.desc) + '</p>' : '') +
-        '<p class="muted">' + plural(set.terms.length, unit(set)) + ' · đã thuộc ' + done + '/' + set.terms.length + ' (' + pct + '%)</p>' +
+        '<p class="muted">' + plural(set.terms.length, unit(set)) + ' · ' + LANGS[lang][1] +
+          ' · đã thuộc ' + done + '/' + set.terms.length + ' (' + pct + '%)</p>' +
         '<div class="bar" style="max-width:360px"><i style="width:' + pct + '%"></i></div>' +
       '</section>' +
       '<div class="modes">' + modes + '</div>' +
@@ -324,6 +496,7 @@
               : esc(t.def)) + '</div>' +
             '<div class="st">' +
               '<button class="say" data-say="' + esc(t.id) + '" title="Đọc to" aria-label="Đọc to">🔊</button>' +
+              (canLook ? '<button class="say" data-look="' + esc(t.id) + '" title="Tra từ" aria-label="Tra từ">🔍</button>' : '') +
               '<button class="star' + (t.starred ? " on" : "") + '" data-star="' + esc(t.id) + '" title="Đánh dấu thẻ khó">★</button>' +
             '</div>' +
             '</div>';
@@ -337,8 +510,11 @@
       });
     });
     $("#termList").addEventListener("click", function (e) {
-      var s = e.target.closest("[data-say]");
-      if (s) set.terms.forEach(function (t) { if (t.id === s.getAttribute("data-say")) speak(t.term); });
+      var s = e.target.closest("[data-say]"), l = e.target.closest("[data-look]");
+      set.terms.forEach(function (t) {
+        if (s && t.id === s.getAttribute("data-say")) speak(t.term, lang);
+        if (l && t.id === l.getAttribute("data-look")) openLookup(t.term, lang, t.def);
+      });
       var b = e.target.closest("[data-star]");
       if (!b) return;
       var tid = b.getAttribute("data-star");
@@ -396,6 +572,10 @@
           '<input type="text" id="title" placeholder="VD: Từ vựng Unit 5 — Lớp 9" value="' + esc(set ? set.title : "") + '"></div>' +
         '<div class="field"><label for="desc">Mô tả (không bắt buộc)</label>' +
           '<input type="text" id="desc" placeholder="Ghi chú ngắn về học phần" value="' + esc(set ? set.desc : "") + '"></div>' +
+        '<div class="field"><label for="lang">Ngôn ngữ của thuật ngữ <span class="muted" style="font-weight:400">(để đọc đúng giọng; nghĩa đọc giọng Việt)</span></label>' +
+          '<select id="lang" style="max-width:260px">' +
+            '<option value="fr">Tiếng Pháp</option><option value="en">Tiếng Anh</option><option value="vi">Tiếng Việt</option>' +
+          '</select></div>' +
         '<div class="field"><label for="fmt">Kiểu học phần</label>' +
           '<select id="fmt" style="max-width:440px">' +
             '<option value="pair">Thuật ngữ – định nghĩa (thẻ ghi nhớ)</option>' +
@@ -436,7 +616,11 @@
             '<pre>Câu 1: Thủ đô của Việt Nam là?\nA. Hà Nội\nB. Huế\nC. Đà Nẵng\nD. TP. Hồ Chí Minh\nĐáp án: A</pre>' +
           '</div>' +
           '<p class="muted" style="font-size:.85rem;margin:-2px 0 8px">Gõ <b>Tab</b> ngay trong ô để chèn ký tự tab. Muốn rời ô bằng bàn phím thì nhấn <b>Esc</b> rồi <b>Tab</b>. Dán trực tiếp từ Excel / Google Sheets đều được.</p>' +
-          '<textarea id="bulk" rows="14" placeholder="acquire&#9;giành được, tiếp thu&#10;allocate&#9;phân bổ">' + esc(body) + '</textarea></div>' +
+          '<textarea id="bulk" rows="14" placeholder="la fraise&#9;quả dâu tây&#10;apprendre&#9;học, học hỏi&#10;&#10;Hoặc mỗi dòng một từ tiếng Pháp rồi bấm &quot;Tự điền nghĩa&quot;">' + esc(body) + '</textarea>' +
+          '<div class="row fill-row" id="fillRow">' +
+            '<button class="btn btn-sm" id="fillBtn" type="button">✨ Tự điền nghĩa tiếng Việt</button>' +
+            '<span class="muted">Dòng nào mới có từ, chưa có nghĩa thì app dịch giúp. Nên đọc lại trước khi lưu.</span>' +
+          '</div>' + accentBar() + '</div>' +
         '<div id="preview" class="preview"></div>' +
         '<div class="row">' +
           '<button class="btn btn-primary btn-lg" id="saveBtn">Lưu học phần</button>' +
@@ -515,9 +699,10 @@
       $("#sepCardCustom").hidden = $("#sepCard").value !== "custom";
       $("#sepField").hidden = mcqMode();
       $("#mcqHint").hidden = !mcqMode();
+      $("#fillRow").hidden = mcqMode() || $("#lang").value === "vi";
       try {
         localStorage.setItem("quizviet.sep", JSON.stringify({
-          f: $("#fmt").value,
+          f: $("#fmt").value, l: $("#lang").value,
           t: $("#sepTerm").value, tc: $("#sepTermCustom").value,
           c: $("#sepCard").value, cc: $("#sepCardCustom").value
         }));
@@ -527,13 +712,17 @@
     try {
       var pref = JSON.parse(localStorage.getItem("quizviet.sep") || "{}");
       if (pref.f) $("#fmt").value = pref.f;
+      $("#lang").value = LANGS[pref.l] ? pref.l : "fr";
       if (pref.t) $("#sepTerm").value = pref.t;
       if (pref.tc) $("#sepTermCustom").value = pref.tc;
       if (pref.c) $("#sepCard").value = pref.c;
       if (pref.cc) $("#sepCardCustom").value = pref.cc;
     } catch (e) {}
-    if (set) $("#fmt").value = mcqSet ? "mcq" : "pair";   // sửa học phần cũ thì theo đúng kiểu của nó
-    ["#fmt", "#sepTerm", "#sepCard", "#sepTermCustom", "#sepCardCustom"].forEach(function (s) {
+    if (set) {   // sửa học phần cũ thì theo đúng kiểu và ngôn ngữ của nó
+      $("#fmt").value = mcqSet ? "mcq" : "pair";
+      $("#lang").value = termLang(set);
+    }
+    ["#fmt", "#lang", "#sepTerm", "#sepCard", "#sepTermCustom", "#sepCardCustom"].forEach(function (s) {
       $(s).addEventListener("change", syncSepUI);
       $(s).addEventListener("input", syncSepUI);
     });
@@ -562,6 +751,39 @@
     bulk.addEventListener("input", updateCount);
     $("#cancelBtn").addEventListener("click", function () { history.back(); });
 
+    /* --- tự điền nghĩa: dịch từng dòng mới có thuật ngữ --- */
+    $("#fillBtn").addEventListener("click", function () {
+      var btn = this, label = btn.textContent, lang = $("#lang").value, sep = termSep();
+      var lines = bulk.value.split(/\r?\n/), todo = [];
+      lines.forEach(function (ln, k) {
+        var raw = ln.trim(), p = raw && splitPair(raw, sep);
+        if (raw && !(p && p.def)) todo.push(k);
+      });
+      if (!todo.length) return toast("Dòng nào cũng đã có nghĩa. Dán mỗi dòng một từ rồi bấm lại nhé.");
+      var total = todo.length, fail = 0;
+      btn.disabled = true;
+      bulk.readOnly = true;
+      (function nextLine() {
+        if (!todo.length) {
+          btn.disabled = false;
+          bulk.readOnly = false;
+          btn.textContent = label;
+          return toast(fail ? "Đã điền " + (total - fail) + "/" + total + " dòng. Dòng chưa dịch được thì bạn gõ tay nhé."
+            : "Đã điền nghĩa cho " + total + " dòng. Đọc lại trước khi lưu nhé.");
+        }
+        var k = todo.shift(), term = lines[k].trim();
+        btn.textContent = "Đang dịch " + (total - todo.length) + "/" + total + "…";
+        translate(noGender(term), lang, "vi").then(function (vi) {
+          vi = vi.trim();
+          // giữ chữ thường như thuật ngữ gốc: "apprendre" → "học" chứ không phải "Học"
+          if (term.charAt(0) === term.charAt(0).toLowerCase()) vi = vi.charAt(0).toLowerCase() + vi.slice(1);
+          lines[k] = term + (sep || "\t") + vi;
+          bulk.value = lines.join("\n");
+          updateCount();
+        }, function () { fail++; }).then(nextLine);
+      })();
+    });
+
     $("#saveBtn").addEventListener("click", function () {
       var title = $("#title").value.trim();
       var pairs = parse($("#bulk").value).pairs;
@@ -574,6 +796,7 @@
       var target = set || { id: uid(), created: Date.now(), lastScore: null };
       target.title = title;
       target.desc = $("#desc").value.trim();
+      target.lang = $("#lang").value;
       target.terms = pairs.map(function (p) {
         var prev = old[p.term + "|" + p.def];
         return {
@@ -598,7 +821,7 @@
     var set = Store.get(id);
     if (!set || !set.terms.length) return go("/set/" + encodeURIComponent(id));
     var order = onlyIds ? set.terms.filter(function (t) { return onlyIds.indexOf(t.id) >= 0; }) : set.terms.slice();
-    var i = 0, flipped = false, defFirst = false;
+    var i = 0, flipped = false, defFirst = false, lang = termLang(set);
     var sorted = {};   // id → true (đã biết) / false (đang học), như chế độ theo dõi tiến độ của Quizlet
 
     function question(t) {
@@ -621,6 +844,7 @@
       '<div class="bar" style="margin-bottom:14px"><i id="fcBar" style="width:0"></i></div>' +
       '<div class="fc-stage">' +
         '<button class="icon-btn fc-say" id="sayBtn" title="Đọc to mặt đang xem" aria-label="Đọc to">🔊</button>' +
+        (isMCQ(set) || lang === "vi" ? '' : '<button class="icon-btn fc-look" id="lookBtn" title="Tra từ" aria-label="Tra từ">🔍</button>') +
         '<div class="fc" id="fc">' +
           '<div class="fc-face front"><div class="txt" id="front"></div><div class="hint">Nhấn để lật thẻ</div></div>' +
           '<div class="fc-face back"><div class="txt" id="back"></div><div class="hint">Nhấn để lật lại</div></div>' +
@@ -687,7 +911,11 @@
     draw();
     $("#fc").addEventListener("click", flip);
     $("#sayBtn").addEventListener("click", function () {
-      speak($(flipped ? "#back" : "#front").textContent);
+      var t = order[i];
+      if (t) { if (defFirst === flipped) speak(t.term, lang); else speak(t.def, "vi"); }   // mặt thuật ngữ đọc giọng của học phần
+    });
+    if ($("#lookBtn")) $("#lookBtn").addEventListener("click", function () {
+      if (order[i]) openLookup(order[i].term, lang, order[i].def);
     });
     $("#stillBtn").addEventListener("click", function () { sortCard(false); });
     $("#knowBtn").addEventListener("click", function () { sortCard(true); });
@@ -869,6 +1097,166 @@
 
     buildQueue();
     nextQuestion();
+  }
+
+  /* =========================================================
+     5b. NGHE – VIẾT: nghe thuật ngữ rồi gõ lại; sai thì hỏi lại cuối lượt
+     ========================================================= */
+  function viewDictation(id) {
+    var set = Store.get(id);
+    if (!set || !set.terms.length || isMCQ(set)) return go("/set/" + encodeURIComponent(id));
+    var lang = termLang(set);
+    var queue = shuffle(set.terms), total = queue.length, current = null, answered = false;
+    var stats = { right: 0, near: 0, wrong: 0 }, missed = {}, cleared = 0;
+
+    /* "l'eau (f)" → gõ "l'eau" là đủ; ghi chú giống trong ngoặc không bắt gõ */
+    function expected(t) { return noGender(t.term); }
+
+    function next() {
+      if (!queue.length) return finish();
+      current = queue.shift();
+      answered = false;
+      draw();
+      speak(current.term, lang);
+    }
+
+    function draw() {
+      var pct = Math.round(cleared / total * 100);
+      render(crumbs(set, "Nghe – viết") +
+        '<div class="progress-head"><span>Đã xong ' + cleared + '/' + total + '</span><span>✔ ' + stats.right + ' · ≈ ' + stats.near + ' · ✘ ' + stats.wrong + '</span></div>' +
+        '<div class="bar" style="margin-bottom:22px"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="card panel dict">' +
+          '<p class="muted" style="font-size:.85rem;margin:0">Nghe rồi gõ lại ' + LANGS[lang][1] + '</p>' +
+          '<div class="dict-play">' +
+            '<button class="btn btn-primary btn-lg" id="playBtn">🔊 Nghe</button>' +
+            '<button class="btn" id="slowBtn">🐢 Nghe chậm</button>' +
+            '<button class="btn btn-ghost" id="hintBtn">💡 Gợi ý nghĩa</button>' +
+          '</div>' +
+          '<p class="dict-hint" id="hint" hidden>' + esc(current.def) + '</p>' +
+          '<input type="text" id="ansInput" autocomplete="off" autocapitalize="off" spellcheck="false" lang="' + LANGS[lang][0] + '" placeholder="Gõ điều bạn nghe được rồi nhấn Enter…">' +
+          (lang === "fr" ? accentBar() : '') +
+          '<div class="row" style="margin-top:14px">' +
+            '<button class="btn btn-primary" id="submitBtn">Kiểm tra</button>' +
+            '<button class="btn btn-ghost" id="dontKnow">Chưa nghe ra</button>' +
+          '</div>' +
+          '<div id="fb"></div>' +
+        '</div>' +
+        '<div class="row" style="margin-top:16px"><a class="btn btn-sm btn-ghost" href="#/set/' + encodeURIComponent(set.id) + '" data-link>Kết thúc</a></div>');
+
+      var inp = $("#ansInput");
+      inp.focus();
+      $("#playBtn").addEventListener("click", function () { speak(current.term, lang); inp.focus(); });
+      $("#slowBtn").addEventListener("click", function () { speak(current.term, lang, 0.6); inp.focus(); });
+      $("#hintBtn").addEventListener("click", function () { $("#hint").hidden = false; inp.focus(); });
+      $("#submitBtn").addEventListener("click", function () { check(inp.value); });
+      $("#dontKnow").addEventListener("click", function () { check(""); });
+      onKeys(function (e) {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        if (answered) next(); else check(inp.value);
+      });
+    }
+
+    function check(val) {
+      if (answered) return;
+      answered = true;
+      var want = expected(current), a = normAnswer(val), b = normAnswer(want);
+      // chỉ sai dấu thanh, dấu nháy hay khoảng cách ("lecole" ↔ "l'école") thì tính gần đúng
+      function loose(s) { return window.QV.fold(s).replace(/\s+/g, ""); }
+      var res = a && a === b ? "ok" : a && loose(a) === loose(b) ? "near" : "bad";
+      if (res === "ok") stats.right++;
+      else if (res === "near") { stats.near++; missed[current.id] = "near"; }
+      else { stats.wrong++; missed[current.id] = "bad"; queue.push(current); }   // sai thì nghe lại ở cuối lượt
+      if (res !== "bad") cleared++;
+      ["#ansInput", "#submitBtn", "#dontKnow"].forEach(function (s) { $(s).disabled = true; });
+      $("#fb").innerHTML = '<div class="feedback ' + (res === "ok" ? "ok" : res === "near" ? "near" : "bad") + '">' +
+        (res === "ok" ? "✔ Chính xác!" : res === "near" ? "≈ Gần đúng, chú ý dấu: " : "✘ Đáp án: ") +
+        (res === "ok" ? "" : '<b>' + esc(want) + '</b>') +
+        ' <span class="muted">· ' + esc(current.def) + '</span></div>' +
+        '<div class="row" style="margin-top:14px"><button class="btn btn-primary" id="contBtn">Tiếp tục (Enter)</button>' +
+        '<button class="btn btn-ghost" id="againBtn">🔊 Nghe lại</button></div>';
+      $("#contBtn").addEventListener("click", next);
+      $("#againBtn").addEventListener("click", function () { speak(current.term, lang); });
+    }
+
+    function finish() {
+      onKeys(null);
+      var list = set.terms.filter(function (t) { return missed[t.id]; });
+      render(crumbs(set, "Nghe – viết") +
+        '<div class="card panel center">' +
+          '<p style="font-size:3rem;margin:0">' + (list.length ? "💪" : "🎉") + '</p>' +
+          '<h1>' + (list.length ? "Xong lượt nghe – viết!" : "Bạn viết đúng hết rồi!") + '</h1>' + quoteHTML() +
+          '<div class="stats">' +
+            '<div class="stat"><b>' + stats.right + '</b>lượt đúng</div>' +
+            '<div class="stat"><b>' + stats.near + '</b>lượt sai dấu</div>' +
+            '<div class="stat"><b>' + stats.wrong + '</b>lượt sai</div>' +
+          '</div>' +
+          '<div class="row" style="justify-content:center">' +
+            (list.length ? '<button class="btn btn-primary" id="reMissed">Luyện lại ' + plural(list.length, "từ") + ' còn sai</button>' : '') +
+            '<button class="btn" id="reAll">Luyện lại tất cả</button>' +
+            '<a class="btn btn-ghost" href="#/set/' + encodeURIComponent(set.id) + '" data-link>Về học phần</a>' +
+          '</div>' +
+        '</div>' +
+        (list.length ? '<h2 style="margin-top:28px">Từ cần chú ý</h2><div class="card panel">' + list.map(function (t) {
+          return '<div class="review-item"><div class="q">' + esc(expected(t)) + ' <span class="muted">· ' + esc(t.def) + '</span></div>' +
+            '<div>' + (missed[t.id] === "near" ? '<span class="near-txt">≈ sai dấu</span>' : '<span style="color:var(--bad)">✘ đã nghe sai</span>') + '</div></div>';
+        }).join("") + '</div>' : ''));
+      if (list.length) $("#reMissed").addEventListener("click", function () {
+        queue = shuffle(list); total = queue.length; cleared = 0; missed = {};
+        stats = { right: 0, near: 0, wrong: 0 };
+        next();
+      });
+      $("#reAll").addEventListener("click", function () { viewDictation(id); });
+    }
+
+    next();
+  }
+
+  /* =========================================================
+     5c. TRA TỪ & DỊCH
+     ========================================================= */
+  function viewTools() {
+    render('<h1>Tra từ &amp; dịch</h1>' +
+      '<div class="tools-grid">' +
+        '<section class="card panel">' +
+          '<h2>🔍 Tra từ tiếng Pháp</h2>' +
+          '<p class="muted">Loại từ, giống, nghĩa tiếng Việt, phát âm và link tới Larousse, Le Robert, chia động từ.</p>' +
+          '<form class="row" id="lkForm"><input type="text" id="lkWord" lang="fr-FR" autocomplete="off" placeholder="VD: apprendre, la fraise" style="flex:1;min-width:0">' +
+            '<button class="btn btn-primary">Tra</button></form>' +
+          accentBar() +
+        '</section>' +
+        '<section class="card panel">' +
+          '<h2>🌐 Dịch Pháp ↔ Việt</h2>' +
+          '<div class="field"><select id="dir" style="max-width:220px">' +
+            '<option value="fr>vi">Tiếng Pháp → Tiếng Việt</option><option value="vi>fr">Tiếng Việt → Tiếng Pháp</option>' +
+          '</select></div>' +
+          '<textarea id="src" rows="4" placeholder="Gõ hoặc dán câu cần dịch (Ctrl + Enter để dịch)"></textarea>' +
+          accentBar() +
+          '<div class="row" style="margin-top:10px"><button class="btn btn-primary" id="trBtn">Dịch</button>' +
+            '<button class="btn btn-ghost" id="srcSay" title="Nghe câu gốc">🔊 Nghe câu gốc</button></div>' +
+          '<div class="tr-out" id="out" hidden><p id="outTxt"></p><button class="icon-btn" id="outSay" title="Nghe bản dịch" aria-label="Nghe bản dịch">🔊</button></div>' +
+        '</section>' +
+      '</div>' +
+      '<p class="muted" style="font-size:.85rem">Chrome trên máy tính dịch ngay trên máy, không giới hạn. Trình duyệt khác dùng dịch online miễn phí, khoảng 5.000 ký tự mỗi ngày; nội dung bạn tra và dịch được gửi tới Wiktionary hoặc MyMemory.</p>');
+
+    function dir() { return $("#dir").value.split(">"); }
+    $("#lkForm").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var w = $("#lkWord").value.trim();
+      if (w) openLookup(w, "fr"); else toast("Gõ một từ tiếng Pháp để tra.");
+    });
+    function run() {
+      var text = $("#src").value.trim(), d = dir();
+      if (!text) return toast("Gõ câu cần dịch trước nhé.");
+      $("#out").hidden = false;
+      $("#outTxt").textContent = "Đang dịch…";
+      translate(text, d[0], d[1]).then(function (r) { $("#outTxt").textContent = r; },
+        function (e) { $("#outTxt").textContent = "Chưa dịch được: " + e.message; });
+    }
+    $("#trBtn").addEventListener("click", run);
+    $("#src").addEventListener("keydown", function (e) { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } });
+    $("#srcSay").addEventListener("click", function () { if ($("#src").value.trim()) speak($("#src").value, dir()[0]); });
+    $("#outSay").addEventListener("click", function () { speak($("#outTxt").textContent, dir()[1]); });
   }
 
   /* =========================================================
@@ -1343,6 +1731,128 @@
     timer = setInterval(tick, 250);
   }
 
+  /* =========================================================
+     9. TRÌNH PHÁT YOUTUBE / NHẠC — nằm ngoài #view nên vẫn phát khi chuyển trang
+     ========================================================= */
+  var PLAYER_KEY = "quizviet.player.v1";
+  function initDock() {
+    var dock = $("#dock"), btn = $("#dockBtn"), recent = [];
+    try { recent = JSON.parse(localStorage.getItem(PLAYER_KEY) || "{}").recent || []; } catch (e) { recent = []; }
+    var cc = false;
+    try { cc = !!JSON.parse(localStorage.getItem(PLAYER_KEY) || "{}").cc; } catch (e) {}
+    function save() { try { localStorage.setItem(PLAYER_KEY, JSON.stringify({ recent: recent, cc: $("#ytCC").checked })); } catch (e) {} }
+
+    dock.innerHTML =
+      '<div class="dock-head"><b id="dockTitle">Trình phát</b>' +
+        '<span class="row"><button class="icon-btn" id="dockMin" title="Thu nhỏ (nhạc vẫn phát)" aria-label="Thu nhỏ">▾</button>' +
+        '<button class="icon-btn" id="dockClose" title="Tắt trình phát" aria-label="Tắt trình phát">✕</button></span></div>' +
+      '<div class="dock-body">' +
+        '<div class="dock-tabs" role="tablist"><button class="on" data-tab="yt">YouTube</button><button data-tab="mp3">Nhạc trên máy</button></div>' +
+        '<div data-pane="yt">' +
+          '<form class="dock-form" id="ytForm"><input type="text" id="ytUrl" placeholder="Dán link YouTube (video hoặc danh sách phát)" autocomplete="off">' +
+            '<button class="btn btn-primary btn-sm">Phát</button></form>' +
+          '<label class="dock-cc"><input type="checkbox" id="ytCC"' + (cc ? " checked" : "") + '> Bật phụ đề tiếng Pháp (nếu video có)</label>' +
+          '<div class="yt-box" id="ytBox"></div>' +
+          '<p class="dock-note" id="ytOpen" hidden></p>' +
+          '<div class="dock-recent" id="ytRecent"></div>' +
+          '<p class="dock-note"><a href="https://www.youtube.com/results?search_query=chanson+fran%C3%A7aise+paroles" target="_blank" rel="noopener">Tìm nhạc Pháp có lời trên YouTube ↗</a></p>' +
+        '</div>' +
+        '<div data-pane="mp3" hidden>' +
+          '<label class="btn btn-sm dock-file">📂 Chọn file nhạc<input type="file" id="mp3In" accept="audio/*" multiple hidden></label>' +
+          '<audio id="mp3" controls preload="none"></audio>' +
+          '<ol class="dock-list" id="mp3List"></ol>' +
+          '<p class="dock-note">File chỉ phát trên máy bạn, không tải lên đâu cả.</p>' +
+        '</div>' +
+      '</div>';
+
+    function open() { dock.hidden = false; dock.classList.remove("min"); btn.hidden = true; }
+    btn.addEventListener("click", function () { open(); if (!$("#ytBox").firstChild) $("#ytUrl").focus(); });
+    $("#dockMin").addEventListener("click", function () {
+      var min = dock.classList.toggle("min");
+      this.textContent = min ? "▴" : "▾";
+      this.title = min ? "Mở rộng" : "Thu nhỏ (nhạc vẫn phát)";
+    });
+    $("#dockClose").addEventListener("click", function () {
+      $("#ytBox").innerHTML = "";
+      $("#ytOpen").hidden = true;
+      $("#mp3").pause();
+      $("#dockTitle").textContent = "Trình phát";
+      dock.hidden = true;
+      btn.hidden = false;
+    });
+    $$(".dock-tabs button").forEach(function (b) {
+      b.addEventListener("click", function () {
+        $$(".dock-tabs button").forEach(function (x) { x.classList.toggle("on", x === b); });
+        $$("[data-pane]").forEach(function (p) { p.hidden = p.getAttribute("data-pane") !== b.getAttribute("data-tab"); });
+      });
+    });
+
+    function drawRecent() {
+      $("#ytRecent").innerHTML = recent.length ? '<p class="dock-note">Đã nghe gần đây</p>' + recent.map(function (r, k) {
+        return '<button class="dock-item" data-rec="' + k + '">▶ ' + esc(r.title) + '</button>';
+      }).join("") : "";
+    }
+    function play(url) {
+      var yt = window.QV.parseYouTube(url);
+      if (!yt) return toast("Link này không phải link YouTube. Dán link dạng youtube.com/watch?v=… hoặc youtu.be/…");
+      var watch = yt.id ? "https://www.youtube.com/watch?v=" + yt.id + (yt.list ? "&list=" + yt.list : "")
+        : "https://www.youtube.com/playlist?list=" + yt.list;
+      $("#ytBox").innerHTML = '<iframe src="' + esc(window.QV.embedURL(yt, $("#ytCC").checked)) + '" title="Trình phát YouTube" ' +
+        'allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+      $("#ytOpen").hidden = false;
+      $("#ytOpen").innerHTML = 'Video báo không phát được? Một số video chỉ xem trên YouTube: <a href="' + esc(watch) + '" target="_blank" rel="noopener">mở trên YouTube ↗</a>';
+      $("#mp3").pause();
+      var item = { url: watch, title: yt.id ? "Video YouTube" : "Danh sách phát YouTube" };
+      recent = [item].concat(recent.filter(function (r) { return r.url !== watch; })).slice(0, 6);
+      $("#dockTitle").textContent = item.title;
+      save(); drawRecent();
+      // lấy tên video để hiện trên thanh thu nhỏ và danh sách gần đây; lỗi thì giữ tên chung
+      fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(watch))
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          if (!j || !j.title) return;
+          item.title = j.title;
+          if (recent[0] === item) $("#dockTitle").textContent = j.title;
+          save(); drawRecent();
+        }).catch(function () {});
+    }
+    $("#ytForm").addEventListener("submit", function (e) {
+      e.preventDefault();
+      play($("#ytUrl").value);
+      $("#ytUrl").value = "";
+    });
+    $("#ytCC").addEventListener("change", save);
+    $("#ytRecent").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-rec]");
+      if (b) play(recent[+b.getAttribute("data-rec")].url);
+    });
+    drawRecent();
+
+    /* nhạc trên máy: chọn nhiều file, phát lần lượt */
+    var files = [], cur = -1, audio = $("#mp3");
+    function playFile(k) {
+      if (k < 0 || k >= files.length) return;
+      cur = k;
+      if (audio.src) URL.revokeObjectURL(audio.src);
+      audio.src = URL.createObjectURL(files[k]);
+      audio.play().catch(function () {});
+      $("#ytBox").innerHTML = "";   // không phát hai thứ cùng lúc
+      $("#ytOpen").hidden = true;
+      $("#dockTitle").textContent = "♪ " + files[k].name;
+      $$("#mp3List li").forEach(function (li, i) { li.classList.toggle("on", i === k); });
+    }
+    $("#mp3In").addEventListener("change", function () {
+      files = Array.prototype.slice.call(this.files);
+      $("#mp3List").innerHTML = files.map(function (f, i) { return '<li data-file="' + i + '">' + esc(f.name) + '</li>'; }).join("");
+      playFile(0);
+    });
+    $("#mp3List").addEventListener("click", function (e) {
+      var li = e.target.closest("[data-file]");
+      if (li) playFile(+li.getAttribute("data-file"));
+    });
+    audio.addEventListener("ended", function () { playFile(cur + 1); });
+  }
+
   /* ---------------- khởi động ---------------- */
   document.addEventListener("click", function (e) {
     var a = e.target.closest("a[data-link]");
@@ -1354,5 +1864,6 @@
   });
   window.addEventListener("hashchange", route);
   initTheme();
+  initDock();
   route();
 })();
