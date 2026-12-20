@@ -722,8 +722,8 @@
     }
 
     function drawQuestion() {
-      // câu hỏi A–D luôn hỏi trắc nghiệm: bắt gõ lại nguyên đáp án là vô lý
-      var useWritten = !current.options && (current.box >= 2 || set.terms.length < 4);
+      // tự luận chỉ khi không đủ 4 thẻ để tạo trắc nghiệm; câu hỏi A–D luôn trắc nghiệm
+      var useWritten = !current.options && set.terms.length < 4;
       var html = header() + '<div class="card panel">' +
         '<p class="muted" style="font-size:.85rem;margin:0">' + (useWritten ? "Nhập định nghĩa" : current.options ? "Chọn đáp án đúng" : "Chọn định nghĩa đúng") + '</p>' +
         '<div class="q-prompt">' + esc(current.term) + '</div>';
@@ -776,7 +776,7 @@
       answered = true;
       set.terms.forEach(function (t) {
         if (t.id !== current.id) return;
-        t.box = ok ? Math.min(3, t.box + 1) : 0;
+        t.box = ok ? 3 : 0;   // đúng một lần là thuộc, không hỏi lại; sai thì xếp cuối hàng để hỏi lại
       });
       if (ok) stats.right++; else { stats.wrong++; queue.push(current); }
       Store.upsert(set);
@@ -957,7 +957,7 @@
         if (ok) right++;
         set.terms.forEach(function (t) {
           if (t.id !== q.term.id) return;
-          t.box = ok ? Math.min(3, t.box + 1) : 0;
+          t.box = ok ? 3 : 0;
         });
         return { q: q, given: given, ok: ok };
       });
@@ -1256,7 +1256,7 @@
       var res = qs.map(function (q, i) {
         var c = q.opts.indexOf(q.t.def), ok = ans[i] === c;
         if (ok) right++; else wrong.push(q);
-        q.t.box = ok ? Math.min(3, q.t.box + 1) : 0;      // cập nhật hộp Leitner như chế độ Kiểm tra
+        q.t.box = ok ? 3 : 0;      // làm đúng thì chế độ Học không hỏi lại câu này
         var w = set.examWrong.indexOf(q.t.id);
         if (ok && w >= 0) set.examWrong.splice(w, 1);
         if (!ok && w < 0) set.examWrong.push(q.t.id);

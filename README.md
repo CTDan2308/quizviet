@@ -9,7 +9,7 @@
 | Chế độ | Mô tả |
 |---|---|
 | 🗂️ **Thẻ ghi nhớ** | Lật thẻ bằng chuột hoặc `Space`, chuyển thẻ bằng `←` / `→`, trộn thẻ, đảo mặt trước/sau, lọc riêng các thẻ đã đánh dấu ★. Xếp từng thẻ vào **Đang học / Đã biết** như Quizlet, hết lượt thì ôn lại riêng thẻ đang học. Nút 🔊 đọc to mặt đang xem |
-| 🎯 **Học** | Luyện theo hộp Leitner: mỗi thẻ đi từ hộp 0 đến hộp 3 mới tính là "đã thuộc". Thẻ mới hỏi trắc nghiệm, thẻ gần thuộc chuyển sang tự luận. Sai thì thẻ quay lại hộp 0 và được hỏi lại |
+| 🎯 **Học** | Hỏi trắc nghiệm lần lượt từng thẻ chưa thuộc (mỗi lượt 10 thẻ). Trả lời **đúng một lần là thuộc**, không hỏi lại; câu **sai** được xếp cuối hàng và hỏi lại đến khi đúng. Hết câu sai thì kết thúc. Học phần dưới 4 thẻ thì hỏi tự luận |
 | 📝 **Kiểm tra** | Tự sinh đề từ học phần: trắc nghiệm, đúng/sai, tự luận. Chọn số câu, chấm điểm theo phần trăm và xem lại từng đáp án |
 | 🧩 **Ghép thẻ** | Game ghép thuật ngữ với định nghĩa, tính thời gian, mỗi lần ghép sai bị cộng 1 giây |
 | ⏱️ **Ôn thi** | Làm đề trắc nghiệm **4 đáp án A–D** như thi thật: đếm ngược thời gian (mặc định 1,25 phút/câu như đề THPT), bảng câu hỏi để nhảy câu, đánh dấu câu phân vân, hết giờ tự nộp. Chấm **thang điểm 10**, xem lại từng câu, làm lại riêng các câu chưa đúng. Câu sai được ghi lại để lần sau chọn phạm vi "Câu đang làm sai"; lưu 10 lần làm gần nhất |
@@ -97,7 +97,7 @@ Không phụ thuộc thư viện ngoài.
 }
 ```
 
-`box` là hộp Leitner: `0` chưa học → `3` đã thuộc. Trả lời đúng tăng một hộp, sai thì về `0`.
+`box`: `3` là đã thuộc, nhỏ hơn `3` là chưa thuộc. Trả lời đúng ở chế độ Học, Kiểm tra hoặc Ôn thi thì thành `3`, sai thì về `0`.
 
 ## Phím tắt
 
