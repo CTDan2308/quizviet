@@ -61,6 +61,31 @@
     speechSynthesis.speak(u);
   }
 
+  /* câu động viên, hiện ngẫu nhiên ở thư viện và các màn kết quả */
+  var QUOTES = [
+    "Mỗi thẻ học hôm nay là một quả dâu ngọt cho ngày mai 🍓",
+    "Chậm mà chắc, dâu chín mới ngọt 🍓",
+    "Sai một câu chẳng sao, mình đang lớn lên từng chút 🌱",
+    "Học một chút mỗi ngày, giỏi lên mỗi ngày một chút ✨",
+    "Bạn làm tốt lắm! Thưởng cho mình một quả dâu nào 🍓",
+    "Não bộ như vườn dâu, chăm đều tay là ra quả 🌿",
+    "Không cần hơn ai, chỉ cần hơn hôm qua một xíu 💪",
+    "5 phút ôn bài còn hơn 50 phút lo lắng 📚",
+    "Câu sai là bạn tốt, nó chỉ cho mình chỗ cần ôn 💡",
+    "Hít thở sâu, uống ngụm nước, rồi học tiếp nhé 🍵",
+    "Kiến thức nhỏ góp lại thành giỏ dâu to 🧺",
+    "Kỳ thi chỉ là lúc mình khoe thành quả thôi mà 🌸",
+    "Mỗi lần lật thẻ là một lần tưới nước cho trí nhớ 💧",
+    "Hôm nay bạn đã chăm chỉ hơn bạn nghĩ đó 🍓",
+    "Không cần hoàn hảo, chỉ cần không bỏ cuộc 🌷",
+    "Từng bước nhỏ xíu cũng đi được xa lắm ✨",
+    "Ôn đều tay thì thi chắc tay 🍓",
+    "Xong phần này thì nghỉ năm phút ăn dâu nha 🍓",
+    "Bạn đang làm điều mà tương lai của bạn sẽ cảm ơn 💌",
+    "Nhớ chưa ra thì cứ thong thả, dâu đâu chín trong một ngày 🍓"
+  ];
+  function quoteHTML() { return '<p class="quote">' + esc(QUOTES[Math.floor(Math.random() * QUOTES.length)]) + '</p>'; }
+
   var toastTimer = null;
   function toast(msg) {
     var t = $("#toast");
@@ -134,17 +159,23 @@
 
   /* ---------------- giao diện sáng / tối ---------------- */
   function initTheme() {
-    var saved = localStorage.getItem("quizviet.theme");
-    var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
-    setTheme(dark);
+    // khoá v2: ai cũng được thấy theme dâu tây mới một lần, kể cả người đã chọn sáng/tối trước đây
+    var saved = localStorage.getItem("quizviet.theme.v2");
+    setTheme(saved || "strawberry");
     $("#themeToggle").addEventListener("click", function () {
-      setTheme(document.documentElement.getAttribute("data-theme") !== "dark");
+      var cur = document.documentElement.getAttribute("data-theme"), i = 0;
+      THEMES.forEach(function (t, k) { if (t[0] === cur) i = k; });
+      var next = THEMES[(i + 1) % THEMES.length][0];
+      setTheme(next);
+      localStorage.setItem("quizviet.theme.v2", next);
     });
   }
-  function setTheme(dark) {
-    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
-    localStorage.setItem("quizviet.theme", dark ? "dark" : "light");
-    $("#themeToggle").textContent = dark ? "☀️" : "🌙";
+  var THEMES = [["strawberry", "🍓", "Trắng dâu tây"], ["light", "☀️", "Sáng"], ["dark", "🌙", "Tối"]];
+  function setTheme(name) {
+    var th = THEMES.filter(function (t) { return t[0] === name; })[0] || THEMES[0];
+    document.documentElement.setAttribute("data-theme", th[0]);
+    $("#themeToggle").textContent = th[1];
+    $("#themeToggle").title = "Giao diện: " + th[2] + " — bấm để đổi";
   }
 
   /* ---------------- router ---------------- */
@@ -196,6 +227,7 @@
       '<section class="hero">' +
         '<h1>Thư viện học phần</h1>' +
         '<p class="muted">' + plural(sets.length, "học phần") + ' · Chọn một học phần để bắt đầu học, hoặc tạo học phần mới của riêng bạn.</p>' +
+        '<div>' + quoteHTML() + '</div>' +
       '</section>' +
       '<div class="toolbar">' +
         '<div class="search"><input type="search" id="q" placeholder="Tìm theo tên học phần hoặc nội dung thẻ…"></div>' +
@@ -640,7 +672,7 @@
         '<p style="font-size:3rem;margin:0">' + (still.length ? "💪" : "🎉") + '</p>' +
         '<h1>' + (still.length ? "Bạn đã biết " + (order.length - still.length) + "/" + order.length + " thẻ"
           : "Bạn đã biết hết " + plural(order.length, "thẻ") + "!") + '</h1>' +
-        (still.length ? '<p class="muted">Còn ' + plural(still.length, "thẻ") + ' đang học. Ôn lại riêng những thẻ này nhé.</p>' : '') +
+        (still.length ? '<p class="muted">Còn ' + plural(still.length, "thẻ") + ' đang học. Ôn lại riêng những thẻ này nhé.</p>' : '') + quoteHTML() +
         '<div class="row" style="justify-content:center">' +
           (still.length ? '<button class="btn btn-primary" id="reStill">Ôn lại ' + plural(still.length, "thẻ") + ' đang học</button>' : '') +
           '<button class="btn" id="reAll">Học lại tất cả</button>' +
@@ -818,7 +850,7 @@
         '<div class="card panel center">' +
           '<p style="font-size:3rem;margin:0">🎉</p>' +
           '<h1>Bạn đã thuộc toàn bộ học phần!</h1>' +
-          '<p class="muted">Tất cả ' + plural(set.terms.length, "thẻ") + ' đã đạt mức thành thạo.</p>' +
+          '<p class="muted">Tất cả ' + plural(set.terms.length, "thẻ") + ' đã đạt mức thành thạo.</p>' + quoteHTML() +
           '<div class="stats">' +
             '<div class="stat"><b>' + stats.right + '</b>câu đúng</div>' +
             '<div class="stat"><b>' + stats.wrong + '</b>câu sai</div>' +
@@ -968,7 +1000,7 @@
       render(crumbs(set, "Kết quả") +
         '<div class="card panel center">' +
           '<p class="result-big">' + pct + '%</p>' +
-          '<h2>' + (pct >= 80 ? "Xuất sắc!" : pct >= 50 ? "Khá tốt, tiếp tục nhé!" : "Cần ôn lại học phần này") + '</h2>' +
+          '<h2>' + (pct >= 80 ? "Xuất sắc!" : pct >= 50 ? "Khá tốt, tiếp tục nhé!" : "Cần ôn lại học phần này") + '</h2>' + quoteHTML() +
           '<div class="stats">' +
             '<div class="stat"><b>' + right + '</b>câu đúng</div>' +
             '<div class="stat"><b>' + (qs.length - right) + '</b>câu sai</div>' +
@@ -1072,7 +1104,7 @@
           '<div class="card panel center">' +
             '<p style="font-size:3rem;margin:0">🏆</p>' +
             '<h1>Hoàn thành!</h1>' +
-            '<p class="result-big">' + fmtTime(total) + '</p>' +
+            '<p class="result-big">' + fmtTime(total) + '</p>' + quoteHTML() +
             '<div class="stats">' +
               '<div class="stat"><b>' + pairCount + '</b>cặp đã ghép</div>' +
               '<div class="stat"><b>' + misses + '</b>lần ghép sai</div>' +
@@ -1270,7 +1302,7 @@
         '<div class="card panel center">' +
           '<p class="result-big">' + fmtScore(right, qs.length) + '<small> / 10</small></p>' +
           '<h2>' + (score >= 8 ? "Rất tốt — sẵn sàng đi thi!" : score >= 6.5 ? "Khá ổn, ôn thêm các câu sai nhé." :
-            score >= 5 ? "Đạt, nhưng cần ôn lại kỹ hơn." : "Cần ôn lại học phần này.") + '</h2>' +
+            score >= 5 ? "Đạt, nhưng cần ôn lại kỹ hơn." : "Cần ôn lại học phần này.") + '</h2>' + quoteHTML() +
           '<div class="stats">' +
             '<div class="stat"><b>' + right + '</b>câu đúng</div>' +
             '<div class="stat"><b>' + (qs.length - right - blankN) + '</b>câu sai</div>' +

@@ -37,7 +37,8 @@ Ngoài ra:
 - **Theo dõi tiến độ** từng học phần (thanh % đã thuộc) và lưu điểm bài kiểm tra gần nhất.
 - **Đánh dấu thẻ khó** bằng dấu ★ để ôn riêng.
 - **Xuất CSV** (có BOM, mở bằng Excel không lỗi font tiếng Việt). Học phần câu hỏi xuất đủ 6 cột `question,A,B,C,D,answer`.
-- **Giao diện sáng / tối**, tự theo thiết lập hệ thống, có nút đổi thủ công.
+- **3 giao diện**: 🍓 Trắng dâu tây (mặc định), ☀️ Sáng, 🌙 Tối — bấm nút góc phải để đổi.
+- **Câu động viên** ngẫu nhiên ở thư viện và các màn kết quả.
 - **Responsive**, dùng được trên điện thoại.
 - Dữ liệu lưu trong `localStorage` của trình duyệt — không gửi đi đâu cả.
 
