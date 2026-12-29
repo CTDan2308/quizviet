@@ -101,19 +101,100 @@
       .then(function (r) { return r.json(); })
       .then(function (j) {
         if (j.responseStatus != 200) throw new Error(j.responseDetails || "Dịch online đang lỗi");
-        return plain(j.responseData.translatedText);
+        return plain(j.responseData.translatedText) + (text.length > 500 ? " …" : "");   // báo là bản dịch bị cắt
       });
   }
+  var trWait = {};   // câu đang dịch dở thì dùng chung một lượt, không gửi lại
   function translate(text, from, to) {
     text = String(text || "").trim();
     var key = from + ">" + to + "|" + text;
     if (trCache[key]) return Promise.resolve(trCache[key]);
+    if (trWait[key]) return trWait[key];
     // gói dịch đang tải hoặc API treo thì không chờ quá 2,5 giây, dịch online luôn
-    return Promise.race([engine(from, to), new Promise(function (r) { setTimeout(r, 2500, null); })])
+    trWait[key] = Promise.race([engine(from, to), new Promise(function (r) { setTimeout(r, 2500, null); })])
       .then(function (t) {
         return t ? t.translate(text).catch(function () { return myMemory(text, from, to); }) : myMemory(text, from, to);
       })
-      .then(function (r) { trCache[key] = r; return r; });
+      .then(function (r) { trCache[key] = r; delete trWait[key]; return r; },
+        function (e) { delete trWait[key]; throw e; });
+    return trWait[key];
+  }
+
+  /* ---------- Nút FR⇄VI trên topbar: hiện bản dịch ngay dưới câu hỏi và đáp án ----------
+     Màn học bọc chữ cần dịch bằng termHTML / defHTML; phần còn lại tự chạy mỗi khi #view đổi. */
+  function pairAttr(set, from) {
+    if (from !== "vi" && from !== "en") from = "fr";
+    return from + "-" + (from !== "vi" ? "vi" : termLang(set) === "en" ? "en" : "fr");
+  }
+  /* câu hỏi A–D có thể lẫn hai thứ tiếng nên đoán theo từng câu */
+  function mcqLang(set, text) {
+    return window.QV.guessLang(text) === "vi" ? "vi" : termLang(set) === "en" ? "en" : "fr";
+  }
+  function trSpan(set, from, text) { return '<span data-tr="' + pairAttr(set, from) + '">' + esc(text) + '</span>'; }
+  function termHTML(set, t) { return trSpan(set, t.options ? mcqLang(set, t.term) : termLang(set), t.term); }
+  /* đoán theo cả nhóm đáp án: riêng "thuê nhà" không có chữ nào chỉ tiếng Việt mới có */
+  function defHTML(set, t, text) {
+    var group = t.options || set.terms.map(function (x) { return x.def; });
+    return trSpan(set, mcqLang(set, group.join(" ")), text);
+  }
+
+  var TR_KEY = "quizviet.tr", trOn = false, trFailed = false, trSeen = null;
+  function trShow(el) {
+    var p = el.getAttribute("data-tr").split("-"), text = noGender(el.textContent);
+    var key = p[0] + ">" + p[1] + "|" + text, line = document.createElement("small");
+    line.className = "tr-line";
+    line.lang = p[1];
+    line.textContent = trCache[key] || "đang dịch…";
+    el.insertAdjacentElement("afterend", line);
+    if (trCache[key]) return;
+    translate(text, p[0], p[1]).then(function (r) { line.textContent = r; }, function (e) {
+      line.textContent = "chưa dịch được";
+      if (trOn && !trFailed) { trFailed = true; toast("Chưa dịch được: " + e.message); }
+    });
+  }
+  function trRefresh() {
+    var els = $$("#view [data-tr]");
+    $("#trToggle").hidden = !els.length;
+    if (!trOn) return;
+    els.forEach(function (el) {
+      if (el.trDone || !/[a-z\u00c0-\u024f\u1e00-\u1eff]/i.test(el.textContent)) return;   // số, ký hiệu thì khỏi dịch
+      el.trDone = true;
+      var p = el.getAttribute("data-tr").replace("-", ">");
+      // đã dịch rồi thì hiện ngay; chưa thì chờ cuộn tới mới dịch, đỡ tốn lượt dịch online
+      if (trCache[p + "|" + noGender(el.textContent)] || !trSeen) trShow(el); else trSeen.observe(el);
+    });
+  }
+  function setTr(on) {
+    trOn = on;
+    trFailed = false;
+    var b = $("#trToggle");
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on);
+    b.title = on ? "Đang hiện bản dịch Pháp ⇄ Việt — bấm để tắt" : "Dịch Pháp ⇄ Việt — bấm để bật";
+    if (!on) {
+      if (trSeen) trSeen.disconnect();
+      $$("#view .tr-line").forEach(function (x) { x.remove(); });
+      $$("#view [data-tr]").forEach(function (x) { x.trDone = false; });
+    }
+    trRefresh();
+  }
+  function initTr() {
+    if ("IntersectionObserver" in window) trSeen = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        trSeen.unobserve(e.target);
+        if (trOn) trShow(e.target);
+      });
+    }, { rootMargin: "200px" });
+    $("#trToggle").addEventListener("click", function (e) {
+      if (e.detail) this.blur();   // bấm chuột xong thì Enter / Space vẫn là phím tắt của màn học
+      setTr(!trOn);
+      try { localStorage.setItem(TR_KEY, trOn ? "1" : "0"); } catch (err) {}
+    });
+    new MutationObserver(trRefresh).observe($("#view"), { childList: true, subtree: true });
+    var saved = null;
+    try { saved = localStorage.getItem(TR_KEY); } catch (err) {}
+    setTr(saved === "1");
   }
 
   /* ---------- Tra từ: Wiktionary (nghĩa tiếng Anh, loại từ) + dịch sang tiếng Việt + link từ điển ---------- */
@@ -831,11 +912,11 @@
     var sorted = {};   // id → true (đã biết) / false (đang học), như chế độ theo dõi tiến độ của Quizlet
 
     function question(t) {
-      return esc(t.term) + (t.options ? '<div class="fc-opts">' + t.options.map(function (o, k) {
-        return LETTERS[k] + ". " + esc(o);
-      }).join("<br>") + '</div>' : "");
+      return termHTML(set, t) + (t.options ? '<div class="fc-opts">' + t.options.map(function (o, k) {
+        return "<div>" + LETTERS[k] + ". " + defHTML(set, t, o) + "</div>";
+      }).join("") + '</div>' : "");
     }
-    function answer(t) { return (t.options ? letterOf(t) + ". " : "") + esc(t.def); }
+    function answer(t) { return (t.options ? letterOf(t) + ". " : "") + defHTML(set, t, t.def); }
 
     render(crumbs(set, "Thẻ ghi nhớ") + '<div id="fcMain">' +
       '<div class="row-between" style="margin-bottom:10px">' +
@@ -992,7 +1073,7 @@
       var useWritten = !current.options && set.terms.length < 4;
       var html = header() + '<div class="card panel">' +
         '<p class="muted" style="font-size:.85rem;margin:0">' + (useWritten ? "Nhập định nghĩa" : current.options ? "Chọn đáp án đúng" : "Chọn định nghĩa đúng") + '</p>' +
-        '<div class="q-prompt">' + esc(current.term) + '</div>';
+        '<div class="q-prompt">' + termHTML(set, current) + '</div>';
 
       if (useWritten) {
         html += '<input type="text" id="ansInput" autocomplete="off" placeholder="Nhập câu trả lời rồi nhấn Enter…">' +
@@ -1003,7 +1084,7 @@
       } else {
         var opts = choicesFor(set, current);
         html += '<div class="choices">' + opts.map(function (o, k) {
-          return '<button class="choice" data-opt="' + esc(o) + '"><kbd>' + (k + 1) + '</kbd>' + esc(o) + '</button>';
+          return '<button class="choice" data-opt="' + esc(o) + '"><kbd>' + (k + 1) + '</kbd>' + defHTML(set, current, o) + '</button>';
         }).join("") + '</div>';
       }
       html += '<div id="fb"></div></div>' +
@@ -1333,18 +1414,18 @@
         '<p class="muted" style="font-size:.82rem;margin:0">Câu ' + (i + 1) + ' / ' + qs.length +
         ' · ' + (q.type === "mc" ? "Trắc nghiệm" : q.type === "tf" ? "Đúng / Sai" : "Tự luận") + '</p>';
       if (q.type === "mc") {
-        h += '<div class="q-prompt">' + esc(q.prompt) + '</div>' +
+        h += '<div class="q-prompt">' + termHTML(set, q.term) + '</div>' +
           '<div class="choices">' + q.options.map(function (o) {
-            return '<button class="choice" data-pick="' + esc(o) + '" data-i="' + i + '">' + esc(o) + '</button>';
+            return '<button class="choice" data-pick="' + esc(o) + '" data-i="' + i + '">' + defHTML(set, q.term, o) + '</button>';
           }).join("") + '</div>';
       } else if (q.type === "tf") {
-        h += '<div class="q-prompt">' + esc(q.prompt) + ' &nbsp;=&nbsp; <span style="color:var(--brand-ink)">' + esc(q.shown) + '</span></div>' +
+        h += '<div class="q-prompt">' + termHTML(set, q.term) + ' &nbsp;=&nbsp; <span style="color:var(--brand-ink)">' + defHTML(set, q.term, q.shown) + '</span></div>' +
           '<div class="choices" style="grid-template-columns:repeat(2,1fr);max-width:420px">' +
             '<button class="choice" data-pick="true" data-i="' + i + '">✔ Đúng</button>' +
             '<button class="choice" data-pick="false" data-i="' + i + '">✘ Sai</button>' +
           '</div>';
       } else {
-        h += '<div class="q-prompt">' + esc(q.prompt) + '</div>' +
+        h += '<div class="q-prompt">' + termHTML(set, q.term) + '</div>' +
           '<input type="text" data-write="' + i + '" autocomplete="off" placeholder="Nhập định nghĩa…">';
       }
       return h + '</div>';
@@ -1408,7 +1489,7 @@
         '<h2 style="margin-top:28px">Xem lại đáp án</h2>' +
         '<div class="card panel">' + details.map(function (d, i) {
           return '<div class="review-item">' +
-            '<div class="q">' + (i + 1) + '. ' + esc(d.q.prompt) +
+            '<div class="q">' + (i + 1) + '. ' + termHTML(set, d.q.term) +
               (d.q.type === "tf" ? ' <span class="muted">= ' + esc(d.q.shown) + '</span>' : '') + '</div>' +
             '<div>' + (d.ok
               ? '<span style="color:var(--ok)">✔ ' + esc(labelAnswer(d.q, d.given)) + '</span>'
@@ -1615,9 +1696,9 @@
     function draw() {
       var q = qs[cur];
       $("#exPos").textContent = "Câu " + (cur + 1) + " / " + qs.length;
-      $("#exQ").innerHTML = '<div class="q-prompt">' + esc(q.t.term) + '</div>' +
+      $("#exQ").innerHTML = '<div class="q-prompt">' + termHTML(set, q.t) + '</div>' +
         '<div class="choices exam-choices">' + q.opts.map(function (o, k) {
-          return '<button class="choice' + (ans[cur] === k ? " sel" : "") + '" data-k="' + k + '"><kbd>' + LETTERS[k] + '</kbd>' + esc(o) + '</button>';
+          return '<button class="choice' + (ans[cur] === k ? " sel" : "") + '" data-k="' + k + '"><kbd>' + LETTERS[k] + '</kbd>' + defHTML(set, q.t, o) + '</button>';
         }).join("") + '</div>';
       $("#exFlag").textContent = flag[cur] ? "🚩 Bỏ đánh dấu" : "🚩 Đánh dấu";
       $("#exPrev").disabled = cur === 0;
@@ -1717,9 +1798,9 @@
           return '<div class="card panel exam-review' + (r.ok ? "" : " is-wrong") + '">' +
             '<p class="muted" style="font-size:.82rem;margin:0">Câu ' + (i + 1) + ' · ' +
               (r.ok ? '<span style="color:var(--ok)">✔ Đúng</span>' : r.a == null ? "Bỏ trống" : '<span style="color:var(--bad)">✘ Sai</span>') + '</p>' +
-            '<div class="q-prompt">' + esc(r.q.t.term) + '</div>' +
+            '<div class="q-prompt">' + termHTML(set, r.q.t) + '</div>' +
             '<div class="choices exam-choices">' + r.q.opts.map(function (o, k) {
-              return '<div class="choice' + (k === r.c ? " correct" : k === r.a ? " wrong" : "") + '"><kbd>' + LETTERS[k] + '</kbd>' + esc(o) + '</div>';
+              return '<div class="choice' + (k === r.c ? " correct" : k === r.a ? " wrong" : "") + '"><kbd>' + LETTERS[k] + '</kbd>' + defHTML(set, r.q.t, o) + '</div>';
             }).join("") + '</div>' +
           '</div>';
         }).join("") + '</div>');
@@ -1870,6 +1951,7 @@
   });
   window.addEventListener("hashchange", route);
   initTheme();
+  initTr();
   initDock();
   route();
 })();
