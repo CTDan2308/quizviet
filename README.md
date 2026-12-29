@@ -20,6 +20,7 @@ Học ngôn ngữ:
 - **Ngôn ngữ của học phần** (Pháp / Anh / Việt) chọn trong trình soạn. Nút 🔊 đọc thuật ngữ bằng giọng của ngôn ngữ đó, nghĩa đọc giọng Việt. Máy thiếu giọng thì app báo cách cài thay vì đọc sai giọng.
 - **Tra từ** (nút 🔍 ở danh sách thẻ, thẻ ghi nhớ, trang *Tra & dịch*): giống đực/cái suy từ mạo từ, nghĩa tiếng Việt, loại từ và nghĩa tiếng Anh từ Wiktionary, phát âm, link Larousse, Le Robert, Wiktionnaire, WordReference, Google Dịch và trang chia động từ (khi là động từ nguyên mẫu).
 - **Dịch Pháp ↔ Việt** ở trang *Tra & dịch*. Chrome máy tính dịch ngay trên máy (Translator API), không giới hạn; trình duyệt khác dùng MyMemory miễn phí (~5.000 ký tự/ngày).
+- **Nút `FR⇄VI`** trên thanh đầu trang (ở Thẻ ghi nhớ, Học, Kiểm tra, Ôn thi): bật để hiện bản dịch ngay dưới câu hỏi và từng đáp án, bấm lần nữa để tắt. App tự nhận câu tiếng Pháp hay tiếng Việt để dịch đúng chiều và nhớ lựa chọn cho lần sau.
 - **Tự điền nghĩa**: trong trình soạn, dán mỗi dòng một từ tiếng Pháp rồi bấm *✨ Tự điền nghĩa tiếng Việt*; app dịch những dòng chưa có nghĩa.
 - **Trình phát 🎵** ở góc phải: dán link YouTube (video, danh sách phát, YouTube Music) hoặc chọn file nhạc trên máy. Thu nhỏ hay chuyển trang thì nhạc vẫn chạy; có tuỳ chọn bật phụ đề tiếng Pháp. Video bị chủ sở hữu chặn nhúng thì mở trên YouTube; quảng cáo vẫn có như trên YouTube.
 
