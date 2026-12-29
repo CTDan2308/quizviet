@@ -561,8 +561,10 @@
     if (id && !set) return render('<div class="card panel empty">Học phần không tồn tại.</div>');
     var isNew = !set;
     var mcqSet = set && isMCQ(set);
+    // thẻ có nội dung nhiều dòng thì ngăn các thẻ bằng dòng trống để không bị cắt đôi
+    var multiline = !!set && !mcqSet && set.terms.some(function (t) { return (t.term + t.def).indexOf("\n") >= 0; });
     var body = !set ? "" : mcqSet ? window.MCQ.stringify(set.terms)
-      : set.terms.map(function (t) { return t.term + "\t" + t.def; }).join("\n");
+      : set.terms.map(function (t) { return t.term + "\t" + t.def; }).join(multiline ? "\n\n" : "\n");
 
     render('' +
       '<p class="muted" style="font-size:.9rem;margin-bottom:14px"><a href="#/" data-link>&larr; Thư viện</a></p>' +
@@ -701,7 +703,8 @@
       $("#mcqHint").hidden = !mcqMode();
       $("#fillRow").hidden = mcqMode() || $("#lang").value === "vi";
       try {
-        localStorage.setItem("quizviet.sep", JSON.stringify({
+        // đang sửa thì không ghi đè lựa chọn đã nhớ cho học phần mới
+        if (!set) localStorage.setItem("quizviet.sep", JSON.stringify({
           f: $("#fmt").value, l: $("#lang").value,
           t: $("#sepTerm").value, tc: $("#sepTermCustom").value,
           c: $("#sepCard").value, cc: $("#sepCardCustom").value
@@ -721,6 +724,9 @@
     if (set) {   // sửa học phần cũ thì theo đúng kiểu và ngôn ngữ của nó
       $("#fmt").value = mcqSet ? "mcq" : "pair";
       $("#lang").value = termLang(set);
+      // ô nhập được dựng bằng Tab giữa hai mặt, nên không dùng cách tách đã nhớ (vd. dấu phẩy sẽ cắt nát thẻ)
+      $("#sepTerm").value = "auto";
+      $("#sepCard").value = multiline ? "blank" : "newline";
     }
     ["#fmt", "#lang", "#sepTerm", "#sepCard", "#sepTermCustom", "#sepCardCustom"].forEach(function (s) {
       $(s).addEventListener("change", syncSepUI);
